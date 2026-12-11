@@ -204,7 +204,6 @@ const innerGlow = (ctx: StyleContext) => vec3(ctx.shared.coreColor).mul(ctx.shar
 
 const repeat: StyleModule = {
   spec: styleSpec('model.repeat')!,
-  anchor: 'core',
   rebuildOnDistortion: true,
   source: modelSource,
   create(ctx) {
@@ -250,7 +249,6 @@ const repeat: StyleModule = {
 
 const distort: StyleModule = {
   spec: styleSpec('model.distort')!,
-  anchor: 'item',
   rebuildOnDistortion: false,
   source: modelSource,
   create(ctx) {
@@ -285,7 +283,6 @@ const distort: StyleModule = {
 
 const invert: StyleModule = {
   spec: styleSpec('model.invert')!,
-  anchor: 'item',
   rebuildOnDistortion: false,
   source: modelSource,
   create(ctx) {
@@ -322,7 +319,6 @@ const invert: StyleModule = {
 
 const shatter: StyleModule = {
   spec: styleSpec('model.shatter')!,
-  anchor: 'item',
   rebuildOnDistortion: false,
   source: modelSource,
   create(ctx) {

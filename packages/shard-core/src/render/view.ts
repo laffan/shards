@@ -335,7 +335,7 @@ export class ShardView {
       entry.src?.key,
       module.rebuildOnDistortion ? item.distortion : null,
       item.placement.scale,
-      module.anchor === 'core' ? item.placement.radius : null,
+      module.spec.anchor === 'core' ? item.placement.radius : null,
       recipe.core.radius,
       bleeds,
     ]);
@@ -403,7 +403,7 @@ export class ShardView {
     const dir = sphere(placement.azimuth, placement.elevation);
     const root = entry.root;
     root.up.copy(Math.abs(dir.y) > 0.98 ? new Vector3(0, 0, 1) : UP);
-    if (entry.module.anchor === 'core') {
+    if (entry.module.spec.anchor === 'core') {
       root.position.set(0, 0, 0);
       root.lookAt(dir);
     } else {

@@ -179,7 +179,6 @@ export function tornAssemblage(
 
 const torn: StyleModule = {
   spec: styleSpec('photo.torn')!,
-  anchor: 'item',
   rebuildOnDistortion: true,
   source: photoSource,
   create(ctx, image) {
@@ -203,7 +202,6 @@ const torn: StyleModule = {
  */
 const crumpled: StyleModule = {
   spec: styleSpec('photo.crumpled')!,
-  anchor: 'item',
   rebuildOnDistortion: false,
   source: photoSource,
   create(ctx, image) {
@@ -271,7 +269,6 @@ const crumpled: StyleModule = {
  */
 const glitch: StyleModule = {
   spec: styleSpec('photo.glitch')!,
-  anchor: 'item',
   rebuildOnDistortion: false,
   source: photoSource,
   create(ctx, image) {

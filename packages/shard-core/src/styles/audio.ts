@@ -84,7 +84,6 @@ function soundMaterial(ctx: StyleContext, opts: { roughness: number; clearcoat: 
 
 const thorns: StyleModule = {
   spec: styleSpec('audio.thorns')!,
-  anchor: 'core',
   rebuildOnDistortion: true,
   source: waveform,
   create(ctx) {
@@ -140,7 +139,6 @@ const thorns: StyleModule = {
 
 const ring: StyleModule = {
   spec: styleSpec('audio.ring')!,
-  anchor: 'core',
   rebuildOnDistortion: true,
   source: waveform,
   create(ctx) {

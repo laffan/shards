@@ -70,7 +70,6 @@ const hash = (p: TSLNode) => fract(sin(p.mul(127.1).add(311.7)).mul(43758.5453))
  */
 const glass: StyleModule = {
   spec: styleSpec('video.glass')!,
-  anchor: 'item',
   rebuildOnDistortion: true,
   source: clip,
   create(ctx, image) {
@@ -208,7 +207,6 @@ function filmDamage(ctx: StyleContext, image: ImageSource): (uv: TSLNode) => TSL
 
 const distressed: StyleModule = {
   spec: styleSpec('video.distressed')!,
-  anchor: 'item',
   rebuildOnDistortion: true,
   source: clip,
   create(ctx, image) {

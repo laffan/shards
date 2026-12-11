@@ -257,6 +257,11 @@ Styles are anchored one of two ways:
   placement direction (azimuth, elevation), `spin` turns it about that axis,
   `tilt` leans it, and the placement `radius` sets how far out it circles.
 
+Every style can bleed into another item, but only text, photo and video
+styles show what bleeds into them; audio and model styles ignore incoming
+bleed. Both facts are data on each style's spec (`anchor`, `takesBleed`), so
+the editor and the intake layout read them without loading the renderer.
+
 ### Text
 
 - **`text.knot`** — Knotted string. One looping line of text that circles the

@@ -27,6 +27,14 @@ export interface StyleSpec {
   kind: MediaKind;
   label: string;
   description: string;
+  /**
+   * Where the renderer puts the item: 'item' at its placement point, turned
+   * by its facing; 'core' centred on the core, circling it, its local z
+   * turned toward the placement direction (rings, knots, crowns).
+   */
+  anchor: 'item' | 'core';
+  /** Whether another item's bleed shows on this style's surface. */
+  takesBleed: boolean;
   /** What the item's `distortion` slider does in this style. */
   distortion: string;
   params: readonly ParamSpec[];
@@ -72,6 +80,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'text.knot',
     kind: 'text',
+    anchor: 'core',
+    takesBleed: true,
     label: 'Knotted string',
     description: 'One looping line of text that circles the core and ties itself in a knot.',
     distortion: 'How loose and tangled the knot is; high values fray the string into loose loops.',
@@ -88,6 +98,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'text.ribbon',
     kind: 'text',
+    anchor: 'core',
+    takesBleed: true,
     label: 'Ribbon',
     description: 'Text printed along a twisting paper ribbon that wraps part of the shard.',
     distortion: 'How crinkled the ribbon is and how ragged its edges tear.',
@@ -103,6 +115,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'text.ticker',
     kind: 'text',
+    anchor: 'core',
+    takesBleed: true,
     label: 'Ticker tape',
     description: 'A narrow paper tape, typed in monospace, spiralling out from the core.',
     distortion: 'How far the tape unspools and kinks.',
@@ -117,6 +131,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'text.pages',
     kind: 'text',
+    anchor: 'item',
+    takesBleed: true,
     label: 'Pages',
     description: 'The text split across small torn pages scattered around the core like leaves.',
     distortion: 'How crumpled and torn the pages are.',
@@ -133,6 +149,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'photo.torn',
     kind: 'photo',
+    anchor: 'item',
+    takesBleed: true,
     label: 'Torn pieces',
     description: 'The print torn into pieces with white fibrous edges, pasted together as a loose assemblage.',
     distortion: 'How fragmented: more, smaller pieces pulled further apart.',
@@ -148,6 +166,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'photo.crumpled',
     kind: 'photo',
+    anchor: 'item',
+    takesBleed: true,
     label: 'Crumpled',
     description: 'The print crumpled into a ball and half flattened again.',
     distortion: 'How deep the creases are.',
@@ -161,6 +181,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'photo.glitch',
     kind: 'photo',
+    anchor: 'item',
+    takesBleed: true,
     label: 'Digital distortion',
     description: 'Sliced into strips and blocks that slip, with channels pulled apart, assembled in layers.',
     distortion: 'How far slices and blocks slip.',
@@ -176,6 +198,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'video.glass',
     kind: 'video',
+    anchor: 'item',
+    takesBleed: true,
     label: 'Glass shards',
     description: 'The video projected from the core outward through a cluster of glass shards.',
     distortion: 'How shattered the glass is.',
@@ -191,6 +215,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'video.distressed',
     kind: 'video',
+    anchor: 'item',
+    takesBleed: true,
     label: 'Distressed projection',
     description: 'Projected onto torn fragments and damaged like old film: scratches, burns, gate weave.',
     distortion: 'How damaged the image and the fragments are.',
@@ -206,6 +232,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'audio.thorns',
     kind: 'audio',
+    anchor: 'core',
+    takesBleed: false,
     label: 'Crown of thorns',
     description: 'The waveform as a crown of thorns: the loudness of each moment becomes a spike’s length.',
     distortion: 'How jagged and bent the spikes are.',
@@ -220,6 +248,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'audio.ring',
     kind: 'audio',
+    anchor: 'core',
+    takesBleed: false,
     label: 'Waveform band',
     description: 'Bands of the waveform orbiting the core like a damaged record groove.',
     distortion: 'How tangled the bands are.',
@@ -235,6 +265,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'model.repeat',
     kind: 'model',
+    anchor: 'core',
+    takesBleed: false,
     label: 'Repeated',
     description: 'The model repeated around the core in a ring, a helix or a scatter.',
     distortion: 'How much each copy differs from the others.',
@@ -247,6 +279,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'model.distort',
     kind: 'model',
+    anchor: 'item',
+    takesBleed: false,
     label: 'Distorted',
     description: 'Stretched toward the core, melted and displaced by noise.',
     distortion: 'Displacement and melt.',
@@ -260,6 +294,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'model.invert',
     kind: 'model',
+    anchor: 'item',
+    takesBleed: false,
     label: 'Inverted',
     description: 'Turned inside out: mirrored, its inner faces shown and its colours negated.',
     distortion: 'How much of the surface is turned inside out.',
@@ -272,6 +308,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
   {
     id: 'model.shatter',
     kind: 'model',
+    anchor: 'item',
+    takesBleed: false,
     label: 'Shattered',
     description: 'Cut into slices that drift apart from one another.',
     distortion: 'How far the slices drift.',

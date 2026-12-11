@@ -75,7 +75,6 @@ function disposeAll(...things: { dispose(): void }[]) {
 
 const knot: StyleModule = {
   spec: styleSpec('text.knot')!,
-  anchor: 'core',
   rebuildOnDistortion: true,
   source: (ctx) => {
     const s = strip(ctx, null);
@@ -213,7 +212,6 @@ function paperStrip(ctx: StyleContext, image: ImageSource, geometry: BufferGeome
 
 const ribbon: StyleModule = {
   spec: styleSpec('text.ribbon')!,
-  anchor: 'core',
   rebuildOnDistortion: true,
   source: (ctx) => {
     const s = strip(ctx, str(ctx.params.paper, '#e9e0cf'), str(ctx.params.font, 'serif'));
@@ -253,7 +251,6 @@ const ribbon: StyleModule = {
 
 const ticker: StyleModule = {
   spec: styleSpec('text.ticker')!,
-  anchor: 'core',
   rebuildOnDistortion: true,
   source: (ctx) => {
     const s = strip(ctx, str(ctx.params.paper, '#efe9d8'), 'mono');
@@ -305,7 +302,6 @@ const PAGE_ASPECT = 1 / 1.3;
 
 const pages: StyleModule = {
   spec: styleSpec('text.pages')!,
-  anchor: 'item',
   rebuildOnDistortion: false,
   source: (ctx) => {
     const tex = memo(ctx, 'page:0', () =>

@@ -43,13 +43,6 @@ export interface StyleInstance {
 
 export interface StyleModule {
   spec: StyleSpec;
-  /**
-   * Where the view puts the object:
-   * - 'item': at the item's placement point, turned by its facing;
-   * - 'core': centred on the core, its local z axis turned toward the
-   *   placement direction (rings, knots and crowns that circle the core).
-   */
-  anchor: 'item' | 'core';
   /** Whether `distortion` changes generated geometry (else it is a uniform only). */
   rebuildOnDistortion: boolean;
   /**
