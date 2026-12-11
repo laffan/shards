@@ -7,7 +7,9 @@
 import type { Analysis } from '@shards/intake';
 import type { LibraryEntry } from '../backend/types';
 import type { Session } from '../session';
-import { button, clear, h } from './dom';
+import { clear, h, iconButton } from './dom';
+import { type IconName, icon } from './icons';
+import { openMenu } from './menu';
 
 export interface SidebarContext {
   session: Session;
@@ -22,7 +24,7 @@ export interface SidebarContext {
   analyze(hash: string): void;
 }
 
-const ICON: Record<LibraryEntry['kind'], string> = { text: '¶', photo: '◧', video: '▶', audio: '∿', model: '◆' };
+const KIND_ICON: Record<LibraryEntry['kind'], IconName> = { text: 'text', photo: 'photo', video: 'video', audio: 'audio', model: 'model' };
 
 function size(n: number): string {
   return n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n > 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`;
@@ -32,21 +34,35 @@ export function renderShards(root: HTMLElement, ctx: SidebarContext): void {
   const s = ctx.session;
   clear(
     root,
-    h('header', { class: 'panel-head' }, h('h3', {}, 'Shards'), button('+', () => ctx.createShard(), { class: 'icon', title: 'New shard', 'aria-label': 'New shard' })),
+    h(
+      'header',
+      { class: 'panel-head' },
+      h('h3', {}, 'Shards'),
+      h('span', { class: 'count' }, s.index.shards.length ? String(s.index.shards.length) : ''),
+      h('span', { class: 'spacer' }),
+      iconButton('plus', 'New shard', () => ctx.createShard()),
+    ),
     h(
       'ul',
       { class: 'shard-list' },
       s.index.shards.map((e) => {
         const r = s.recipes.get(e.id);
+        const n = r?.items.length ?? 0;
+        const first = s.index.default === e.id || (!s.index.default && s.index.shards[0]?.id === e.id);
         return h(
           'li',
           { class: e.id === ctx.shardId ? 'current' : '', 'data-drop-shard': e.id },
-          h('button', { type: 'button', class: 'open', onclick: () => ctx.openShard(e.id) }, h('span', {}, e.title || e.id), h('small', {}, `${r?.items.length ?? 0} item${r?.items.length === 1 ? '' : 's'}${s.index.default === e.id ? ' · first' : ''}`)),
-          button('×', () => ctx.deleteShard(e.id), { class: 'icon ghost', title: 'Delete shard', 'aria-label': `Delete ${e.title}` }),
+          h(
+            'button',
+            { type: 'button', class: 'row-open', onclick: () => ctx.openShard(e.id), 'aria-current': e.id === ctx.shardId ? 'true' : null },
+            h('span', { class: 'tile' }, icon('shard')),
+            h('span', { class: 'row-text' }, h('span', { class: 'row-title' }, e.title || e.id), h('span', { class: 'row-meta' }, `${n} item${n === 1 ? '' : 's'}${first ? ' · shown first' : ''}`)),
+          ),
+          h('div', { class: 'row-actions' }, iconButton('trash', `Delete ${e.title || 'shard'}`, () => ctx.deleteShard(e.id), { class: 'danger' })),
         );
       }),
-      s.index.shards.length ? null : h('li', { class: 'muted' }, 'No shards. Make one with +.'),
     ),
+    s.index.shards.length ? null : h('div', { class: 'list-empty' }, icon('shard'), h('span', {}, 'No shards yet. Make one with +.')),
   );
 }
 
@@ -57,43 +73,44 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
   const items = s.library.map((f) => {
     const a: Analysis | undefined = s.analyses.get(f.hash);
     const busy = s.analysing.has(f.hash);
-    const thumb =
-      f.kind === 'photo'
-        ? h('img', { src: s.url(f.path), alt: '', loading: 'lazy', draggable: false })
-        : h('span', { class: `glyph ${f.kind}` }, ICON[f.kind]);
+    const here = inShard.has(f.hash);
+    const thumb = h(
+      'div',
+      { class: `thumb ${f.kind}` },
+      f.kind === 'photo' ? h('img', { src: s.url(f.path), alt: '', loading: 'lazy', draggable: false }) : icon(KIND_ICON[f.kind]),
+      here ? h('span', { class: 'in-shard-badge', title: 'In this shard' }, icon('check')) : null,
+    );
+    const more = iconButton('more', 'More', () =>
+      openMenu(more, [
+        { label: a ? 'Analyse again' : 'Analyse', icon: 'sparkle', disabled: busy, run: () => ctx.analyze(f.hash) },
+        ctx.shardId ? { label: here ? 'Add another copy to this shard' : 'Add to this shard', icon: 'plus', run: () => ctx.addToShard(ctx.shardId!, [f.hash]) } : null,
+        null,
+        { label: 'Remove from library', icon: 'trash', danger: true, disabled: used.has(f.hash), title: used.has(f.hash) ? 'It is in a shard; remove it there first' : '', run: () => ctx.removeFile(f.hash) },
+      ]),
+      { class: 'small', 'aria-haspopup': 'menu' },
+    );
     const li = h(
       'li',
-      { class: `lib-item${inShard.has(f.hash) ? ' in-shard' : ''}`, 'data-hash': f.hash, title: a?.summary || f.name },
-      h('div', { class: 'thumb' }, thumb),
+      { class: `lib-item${here ? ' in-shard' : ''}${busy ? ' busy' : !a ? ' unanalysed' : ''}`, 'data-hash': f.hash, title: a?.summary || f.name },
+      thumb,
       h(
         'div',
         { class: 'meta' },
-        h('span', { class: 'name-row' }, inShard.has(f.hash) ? h('i', { class: 'in-shard-dot', title: 'In this shard' }) : null, h('span', { class: 'name' }, f.name)),
+        h('span', { class: 'name-row' }, h('span', { class: 'name' }, f.name)),
         h('small', {}, `${f.kind} · ${size(f.size)}${busy ? ' · analysing…' : a ? '' : ' · not analysed'}`),
-        a?.palette.length ? h('span', { class: 'mini-swatches' }, a.palette.slice(0, 5).map((p) => h('i', { style: { background: p.color } }))) : null,
+        a?.palette.length ? h('span', { class: 'mini-swatches' }, a.palette.slice(0, 6).map((p) => h('i', { style: { background: p.color } }))) : null,
       ),
       h(
         'div',
         { class: 'lib-actions' },
-        ctx.shardId ? button('Add', () => ctx.addToShard(ctx.shardId!, [f.hash]), { title: 'Add to the open shard', class: 'small' }) : null,
-        h(
-          'details',
-          { class: 'more' },
-          h('summary', { 'aria-label': 'More' }, '⋯'),
-          h(
-            'div',
-            { class: 'menu' },
-            button(a ? 'Analyse again' : 'Analyse', () => ctx.analyze(f.hash), { disabled: busy }),
-            button('Remove from library', () => ctx.removeFile(f.hash), { class: 'danger', disabled: used.has(f.hash), title: used.has(f.hash) ? 'In a shard' : '' }),
-          ),
-        ),
+        ctx.shardId ? iconButton('plus', 'Add to the open shard', () => ctx.addToShard(ctx.shardId!, [f.hash]), { class: 'small accent' }) : null,
+        more,
       ),
     );
     dragSource(li, f.hash, ctx);
     return li;
   });
 
-  const list = h('ul', { class: 'library-list' }, items.length ? items : h('li', { class: 'muted drop-hint' }, 'Drop text, photos, video, sound or 3D models (glb, fbx) here.'));
   const panel = h(
     'div',
     { class: 'library-panel' },
@@ -101,10 +118,13 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
       'header',
       { class: 'panel-head' },
       h('h3', {}, 'Library'),
-      h('small', { class: 'muted' }, `${s.library.length}`),
-      button('+', () => ctx.pickFiles(), { class: 'icon', title: 'Add files', 'aria-label': 'Add files' }),
+      h('span', { class: 'count' }, s.library.length ? String(s.library.length) : ''),
+      h('span', { class: 'spacer' }),
+      iconButton('plus', 'Add files', () => ctx.pickFiles()),
     ),
-    list,
+    items.length
+      ? h('ul', { class: 'library-list' }, items)
+      : h('div', { class: 'list-empty drop-hint' }, icon('download'), h('span', {}, 'Drop text, photos, video, sound or 3D models (glb, fbx) here, or press +.')),
   );
   // Files from a browser drop (the app gets file drops as paths instead).
   panel.addEventListener('dragover', (e) => {
@@ -126,7 +146,7 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
 /** Pointer-driven drag of a library file onto a shard row or the viewport. */
 function dragSource(el: HTMLElement, hash: string, ctx: SidebarContext): void {
   el.addEventListener('pointerdown', (down) => {
-    if ((down.target as HTMLElement).closest('button, summary, details .menu')) return;
+    if ((down.target as HTMLElement).closest('button, .menu')) return;
     if (down.button !== 0) return;
     let ghost: HTMLElement | null = null;
     let over: HTMLElement | null = null;
@@ -136,7 +156,7 @@ function dragSource(el: HTMLElement, hash: string, ctx: SidebarContext): void {
     const move = (e: PointerEvent) => {
       if (!ghost) {
         if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
-        ghost = h('div', { class: 'drag-ghost' }, el.querySelector('.name')?.textContent ?? 'file');
+        ghost = h('div', { class: 'drag-ghost' }, icon('plus'), el.querySelector('.name')?.textContent ?? 'file');
         document.body.append(ghost);
         document.body.classList.add('dragging-file');
         el.setPointerCapture(e.pointerId);

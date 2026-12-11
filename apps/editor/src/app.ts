@@ -22,6 +22,7 @@ import { renderInspector } from './ui/inspector';
 import { splitter } from './ui/layout';
 import { renderProjects } from './ui/projects';
 import { openSettings } from './ui/settings';
+import { icon } from './ui/icons';
 import { renderLibrary, renderShards } from './ui/sidebar';
 
 const LAST_PROJECT = 'shards.lastProject';
@@ -80,7 +81,7 @@ export class App {
 
   private flash(text: string, level: 'info' | 'warn' | 'error' = 'info'): void {
     const line = $('#statusline');
-    line.textContent = text;
+    clear(line, h('span', {}, text));
     line.className = level;
   }
 
@@ -580,6 +581,7 @@ export class App {
 
   private bindTopbar(): void {
     $('#projects-toggle').onclick = () => this.toggleProjects();
+    $('#project-name').onclick = () => this.toggleProjects();
     $('#undo').onclick = () => this.undo('undo');
     $('#redo').onclick = () => this.undo('redo');
     $('#preview-btn').onclick = () => void (this.previewOpen ? this.closePreview() : this.openPreview());
@@ -645,9 +647,9 @@ export class App {
     clear(
       empty,
       !hasProject
-        ? h('div', {}, h('h2', {}, 'No project open'), h('p', {}, 'Open the projects list (☰, top left) and name a new project, or open one.'))
+        ? h('div', { class: 'empty-state' }, icon('shard'), h('h2', {}, 'No project open'), h('p', {}, 'Open the projects list at the top left, then name a new project or open one.'))
         : !hasShard
-          ? h('div', {}, h('h2', {}, 'No shard yet'), h('p', {}, 'Make one with + under Shards, then drag files from the library into it.'))
+          ? h('div', { class: 'empty-state' }, icon('shard'), h('h2', {}, 'No shard yet'), h('p', {}, 'Make one with + under Shards, then drag files from the library onto it.'))
           : null,
     );
   }
@@ -660,13 +662,17 @@ export class App {
     ($('#undo') as HTMLButtonElement).disabled = !canUndo;
     ($('#redo') as HTMLButtonElement).disabled = !canRedo;
     for (const id of ['#preview-btn', '#commit-btn', '#push-btn']) ($(id) as HTMLButtonElement).disabled = !s;
-    $('#preview-btn').textContent = this.previewOpen ? 'Close preview' : 'Preview';
+    $('#preview-btn .label').textContent = this.previewOpen ? 'Close preview' : 'Preview';
+    $('#preview-btn').classList.toggle('on', this.previewOpen);
     const st = this.status;
-    const commit = $('#commit-btn');
-    commit.textContent = st?.changes.length ? `Commit (${st.changes.length})` : 'Commit';
-    const push = $('#push-btn');
-    push.textContent = st && !st.remote ? 'Publish' : st?.ahead ? `Push ${st.branch} (${st.ahead})` : `Push ${st?.branch ?? 'main'}`;
-    $('#git-state').textContent = st ? `${st.branch}${st.remote ? '' : ' · not on GitHub yet'}${st.behind ? ` · ${st.behind} behind` : ''}` : '';
+    $('#commit-btn .count').textContent = st?.changes.length ? String(st.changes.length) : '';
+    $('#push-btn .label').textContent = st && !st.remote ? 'Publish' : `Push ${st?.branch ?? 'main'}`;
+    $('#push-btn .count').textContent = st?.remote && st.ahead ? String(st.ahead) : '';
+    const git = $('#git-state');
+    git.hidden = !st;
+    git.classList.toggle('remote-missing', !!st && !st.remote);
+    git.title = st ? (st.remote ? `Branch ${st.branch}, pushed to ${st.remote}` : `Branch ${st.branch}. Not on GitHub yet: Publish creates the repository.`) : '';
+    $('#git-state .text').textContent = st ? `${st.branch}${st.remote ? '' : ' · local'}${st.behind ? ` · ${st.behind} behind` : ''}` : '';
   }
 
   private renderSidebar(): void {
@@ -697,7 +703,7 @@ export class App {
     const s = this.session;
     const recipe = this.recipe();
     if (!s || !recipe || !this.shardId) {
-      clear(root, h('p', { class: 'muted pad' }, 'Nothing selected.'));
+      clear(root, h('div', { class: 'inspector-empty' }, icon('shard'), h('p', {}, s ? 'Open or make a shard to edit it here.' : 'Nothing open.')));
       return;
     }
     if (this.selected && !recipe.items.some((i) => i.id === this.selected)) this.selected = null;

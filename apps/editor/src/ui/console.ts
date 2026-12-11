@@ -3,7 +3,7 @@
  * lines, and long-running steps as progress bars (the Processes tab).
  */
 import type { LogEvent } from '../backend/types';
-import { button, clear, h } from './dom';
+import { button, clear, h, iconButton } from './dom';
 
 const MAX_LINES = 1000;
 
@@ -68,25 +68,30 @@ export class Console {
       }),
       h('span', { class: 'spacer' }),
       this.tab === 'log'
-        ? button(this.filter === 'all' ? 'Warnings only' : 'Everything', () => {
-            this.filter = this.filter === 'all' ? 'warn' : 'all';
-            this.render();
-          })
+        ? button(
+            'Warnings only',
+            () => {
+              this.filter = this.filter === 'all' ? 'warn' : 'all';
+              this.render();
+            },
+            { class: this.filter === 'warn' ? 'on' : '', 'aria-pressed': String(this.filter === 'warn'), title: 'Show only warnings and errors' },
+          )
         : null,
       this.tab === 'log'
-        ? button('Clear', () => {
+        ? iconButton('trash', 'Clear the log', () => {
             this.lines = [];
             this.render();
           })
         : null,
     );
+    const shown = this.lines.filter((l) => this.filter === 'all' || l.level === 'warn' || l.level === 'error');
     const body =
       this.tab === 'log'
         ? h(
             'ol',
             { class: 'console-lines' },
-            this.lines
-              .filter((l) => this.filter === 'all' || l.level === 'warn' || l.level === 'error')
+            shown.length ? null : h('li', { class: 'console-empty' }, this.filter === 'all' ? 'Nothing logged yet.' : 'No warnings or errors.'),
+            shown
               .map((l) =>
                 h(
                   'li',

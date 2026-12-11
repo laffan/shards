@@ -7,7 +7,8 @@
  */
 import { type Item, type ParamSpec, type Recipe, STYLE_SPECS, resolveParams, styleSpec, stylesFor } from '@shards/core';
 import type { Analysis } from '@shards/intake';
-import { button, checkbox, clear, colorInput, group, h, select, slider, textInput } from './dom';
+import { button, checkbox, clear, colorInput, group, h, iconButton, select, slider, textInput } from './dom';
+import { type IconName, icon } from './icons';
 
 export interface InspectorContext {
   recipe: Recipe;
@@ -30,6 +31,7 @@ export interface InspectorContext {
 
 const PI = Math.PI;
 const deg = (v: number) => `${Math.round((v * 180) / PI)}°`;
+const KIND_ICON: Record<string, IconName> = { text: 'text', photo: 'photo', video: 'video', audio: 'audio', model: 'model' };
 
 /** A copy of `obj` with `path` (dot-separated) set to `value`. */
 export function setIn<T>(obj: T, path: string, value: unknown): T {
@@ -115,7 +117,7 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
       'div',
       { class: 'row' },
       num(ctx, r, `${p}.effects.bleed.${j}.amount`, `→ ${labelOf(r, b.into)}`, 0, 1),
-      button('×', () => ctx.commit(setIn(r, `${p}.effects.bleed`, item.effects.bleed.filter((_, k) => k !== j))), { class: 'icon', title: 'Remove this bleed' }),
+      iconButton('close', 'Remove this bleed', () => ctx.commit(setIn(r, `${p}.effects.bleed`, item.effects.bleed.filter((_, k) => k !== j)))),
     ),
   );
   const links = r.links
@@ -126,7 +128,7 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
         'div',
         { class: 'row' },
         num(ctx, r, `links.${j}.strength`, `↔ ${labelOf(r, l.a === item.id ? l.b : l.a)}`, 0, 1),
-        button('×', () => ctx.commit({ ...r, links: r.links.filter((_, k) => k !== j) }), { class: 'icon', title: 'Remove this link' }),
+        iconButton('close', 'Remove this link', () => ctx.commit({ ...r, links: r.links.filter((_, k) => k !== j) })),
       ),
     );
   const linkable = others.filter((o) => !r.links.some((l) => (l.a === item.id && l.b === o.id) || (l.b === item.id && l.a === o.id)));
@@ -137,9 +139,9 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
     h(
       'header',
       { class: 'inspector-head' },
-      h('div', { class: 'kind' }, kind),
+      h('div', { class: 'kind' }, icon(KIND_ICON[kind] ?? 'photo'), kind),
       h('h2', {}, item.label || asset?.name || item.id),
-      button('Shard', () => ctx.select(null), { class: 'ghost', title: 'Show the shard settings (Esc)' }),
+      button('Shard', () => ctx.select(null), { class: 'ghost', title: 'Back to the shard settings (Esc)' }, 'arrowLeft'),
     ),
     textInput({ label: 'Label', value: item.label ?? '', onChange: (v) => ctx.commit(setIn(r, `${p}.label`, v || undefined)) }),
     styleField,
@@ -188,10 +190,14 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
       : null,
     h(
       'div',
-      { class: 'row actions' },
+      { class: 'actions' },
       flag(ctx, r, `${p}.hidden`, 'Hidden'),
-      button('Reroll', () => ctx.commit(setIn(r, `${p}.reroll`, item.reroll + 1)), { title: 'New procedural detail for this item only' }),
-      button('Remove', () => ctx.removeItem(item.id), { class: 'danger', title: 'Remove from this shard (Delete)' }),
+      h(
+        'div',
+        { class: 'actions-buttons' },
+        button('Reroll', () => ctx.commit(setIn(r, `${p}.reroll`, item.reroll + 1)), { title: 'New procedural detail for this item only', class: 'small' }, 'dice'),
+        button('Remove from shard', () => ctx.removeItem(item.id), { class: 'small danger', title: 'Remove from this shard (Delete)' }, 'trash'),
+      ),
     ),
     analysisBlock(ctx, analysis, asset?.hash),
   );
@@ -218,7 +224,7 @@ function labelOf(r: Recipe, id: string): string {
 }
 
 function analysisBlock(ctx: InspectorContext, a: Analysis | undefined, hash: string | undefined): HTMLElement {
-  const again = hash ? button(ctx.analysing ? 'Analysing…' : a ? 'Analyse again' : 'Analyse', () => ctx.reanalyze(hash), { disabled: ctx.analysing }) : null;
+  const again = hash ? button(ctx.analysing ? 'Analysing…' : a ? 'Analyse again' : 'Analyse', () => ctx.reanalyze(hash), { disabled: ctx.analysing, class: 'small' }, 'sparkle') : null;
   if (!a) return group('item.analysis', 'Analysis', [h('p', { class: 'muted' }, ctx.analysing ? 'Being analysed…' : 'Not analysed yet.'), again], true);
   const steps = a.steps.filter((s) => !s.ok);
   return group(
@@ -228,12 +234,18 @@ function analysisBlock(ctx: InspectorContext, a: Analysis | undefined, hash: str
       a.summary ? h('p', { class: 'summary' }, a.summary) : null,
       a.palette.length ? h('div', { class: 'swatches' }, a.palette.map((s) => h('span', { class: 'swatch', title: `${s.name ?? s.color} ${(s.weight * 100).toFixed(0)}%`, style: { background: s.color, flexGrow: String(Math.max(0.05, s.weight)) } }))) : null,
       a.entities.length ? h('div', { class: 'chips' }, a.entities.slice(0, 16).map((e) => h('span', { class: `chip ${e.type}`, title: e.type }, e.name))) : null,
-      a.mood ? h('p', { class: 'muted' }, `Mood: ${a.mood.tags.join(', ') || '—'} (valence ${a.mood.valence.toFixed(2)}, arousal ${a.mood.arousal.toFixed(2)})`) : null,
-      a.themes.length ? h('p', { class: 'muted' }, `Themes: ${a.themes.join(', ')}`) : null,
-      a.faces?.count ? h('p', { class: 'muted' }, `${a.faces.count} face(s). ${a.faces.notes}`) : null,
+      a.mood || a.themes.length || a.faces?.count
+        ? h(
+            'dl',
+            { class: 'facts' },
+            a.mood ? [h('dt', {}, 'Mood'), h('dd', {}, `${a.mood.tags.join(', ') || '—'}`, h('span', { class: 'muted' }, ` · valence ${a.mood.valence.toFixed(2)}, arousal ${a.mood.arousal.toFixed(2)}`))] : null,
+            a.themes.length ? [h('dt', {}, 'Themes'), h('dd', {}, a.themes.join(', '))] : null,
+            a.faces?.count ? [h('dt', {}, 'Faces'), h('dd', {}, `${a.faces.count}. ${a.faces.notes}`)] : null,
+          )
+        : null,
       a.transcript?.text ? h('details', {}, h('summary', {}, 'Transcript'), h('p', { class: 'transcript' }, a.transcript.text.slice(0, 2000))) : null,
       steps.length ? h('p', { class: 'warn' }, `Skipped: ${steps.map((s) => `${s.step} (${s.error ?? 'failed'})`).join('; ')}`) : null,
-      h('p', { class: 'muted small' }, a.steps.filter((s) => s.ok && s.model).map((s) => `${s.step}: ${s.model}`).join(' · ')),
+      h('p', { class: 'models-used' }, a.steps.filter((s) => s.ok && s.model).map((s) => `${s.step}: ${s.model}`).join(' · ')),
       again,
     ],
     true,
@@ -247,14 +259,14 @@ function shardPanel(ctx: InspectorContext): HTMLElement {
   return h(
     'div',
     { class: 'panel-body' },
-    h('header', { class: 'inspector-head' }, h('div', { class: 'kind' }, 'shard'), h('h2', {}, r.title)),
+    h('header', { class: 'inspector-head' }, h('div', { class: 'kind' }, icon('shard'), 'shard'), h('h2', {}, r.title)),
     textInput({ label: 'Title', value: r.title, onChange: (v) => ctx.commit({ ...r, title: v || 'Untitled shard' }) }),
     textInput({ label: 'Description', value: r.description ?? '', multiline: true, onChange: (v) => ctx.commit({ ...r, description: v || undefined }) }),
     h(
       'div',
-      { class: 'row actions' },
-      button('Lay out again', () => ctx.relayout(), { title: 'Place every item again from the connection graph' }),
-      button(ctx.isDefault ? 'First on the site' : 'Show first on the site', () => ctx.makeDefault(), { disabled: ctx.isDefault }),
+      { class: 'actions-buttons' },
+      button('Lay out again', () => ctx.relayout(), { title: 'Place every item again from the connection graph', class: 'small' }, 'layout'),
+      button(ctx.isDefault ? 'Shown first on the site' : 'Show first on the site', () => ctx.makeDefault(), { disabled: ctx.isDefault, class: 'small' }, 'star'),
     ),
     group('shard.core', 'Core', [
       num(ctx, r, 'core.radius', 'Size', 0.05, 2),
@@ -307,9 +319,9 @@ function shardPanel(ctx: InspectorContext): HTMLElement {
     ]),
     group('shard.seed', 'Seed', [
       h('p', { class: 'muted' }, `Seed ${r.seed}. Every procedural choice (thorns, tears, item detail) follows from it.`),
-      button('New seed', () => ctx.commit({ ...r, seed: (Math.random() * 0xffffffff) >>> 0 })),
+      h('div', { class: 'actions-buttons' }, button('New seed', () => ctx.commit({ ...r, seed: (Math.random() * 0xffffffff) >>> 0 }), { class: 'small' }, 'dice')),
     ]),
-    h('p', { class: 'muted small' }, `${r.items.length} item(s), ${r.links.length} link(s). Styles: ${STYLE_SPECS.length} available.`),
+    h('p', { class: 'shard-stats' }, `${r.items.length} item${r.items.length === 1 ? '' : 's'} · ${r.links.length} link${r.links.length === 1 ? '' : 's'} · ${STYLE_SPECS.length} styles available`),
   );
 }
 
@@ -322,20 +334,28 @@ function assistBox(ctx: InspectorContext, item: Item | undefined): HTMLElement {
     'aria-label': 'AI request',
   });
   const out = h('div', { class: `assist-reply${ctx.lastReply?.error ? ' error' : ''}`, 'aria-live': 'polite' }, ctx.lastReply?.text ?? '');
-  const go = h('button', { type: 'button', class: 'primary' }, 'Ask');
+  const go = h('button', { type: 'button', class: 'primary', title: 'Ask (⌘↵)' }, icon('arrowUp'), h('span', {}, 'Ask'));
   const run = async () => {
     const text = input.value.trim();
     if (!text) return;
     go.disabled = true;
     out.classList.remove('error');
+    out.classList.add('busy');
     out.textContent = 'Asking…';
     // The panel is usually redrawn by the change itself; the app keeps the reply.
     await ctx.ask(text).catch(() => undefined);
+    out.classList.remove('busy');
     go.disabled = false;
   };
   go.onclick = () => void run();
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void run();
   });
-  return h('section', { class: 'assist' }, h('h3', {}, 'AI request'), input, h('div', { class: 'row' }, go, h('span', { class: 'muted small' }, '⌘↵')), out);
+  return h(
+    'section',
+    { class: 'assist' },
+    h('h3', {}, icon('sparkle'), 'AI request'),
+    out,
+    h('div', { class: 'assist-box' }, input, h('div', { class: 'assist-foot' }, h('kbd', {}, '⌘↵'), h('span', { class: 'spacer' }), go)),
+  );
 }

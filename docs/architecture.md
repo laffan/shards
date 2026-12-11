@@ -144,6 +144,17 @@ The **webview** (`src/`) is plain TypeScript with no framework:
 - Library items are dragged with pointer events, so the same code works with
   touch.
 - Every border is a splitter, with its position saved.
+- The look follows conspiracy's design system:
+  - `src/styles/base.css` sets four seed colours per theme (`--bg`, `--fg`,
+    `--accent`, `--accent-ink`) and mixes every other colour from them with
+    `color-mix`.
+  - The rest of the styles are split by area: `frame.css` (top bar,
+    workspace, status bar, console), `panels.css` (sidebars and inspector) and
+    `overlays.css` (projects drawer, dialogs, settings).
+  - `src/ui/icons.ts` is an inline SVG icon set; `tooltip.ts` replaces native
+    `title` tooltips; `menu.ts` is the popover menu.
+  - `dom.ts` builds the shared controls: switches, segmented controls, sliders
+    with a filled track, and colour fields.
 
 **Rust** (`src-tauri/`) does everything that needs a secret, the disk or the
 network:

@@ -5,6 +5,11 @@
 import { App } from './app';
 import { mockBackend } from './backend/mock';
 import { inTauri, tauriBackend } from './backend/tauri';
+import { hydrateIcons } from './ui/icons';
+import { installTooltips } from './ui/tooltip';
+
+hydrateIcons();
+installTooltips();
 
 const backend = inTauri() ? tauriBackend() : mockBackend();
 const app = new App(backend);
