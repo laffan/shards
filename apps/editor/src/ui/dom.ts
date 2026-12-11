@@ -7,7 +7,9 @@ type Child = Node | string | number | null | undefined | false | Child[];
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (v === null || v === undefined || v === false) continue;
+    if (v === null || v === undefined) continue;
+    // `false` sets a DOM property (draggable, disabled, hidden…); as an attribute it means absent.
+    if (v === false && !(k in el)) continue;
     if (k.startsWith('on') && typeof v === 'function') {
       el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
     } else if (k === 'style' && typeof v === 'object') {

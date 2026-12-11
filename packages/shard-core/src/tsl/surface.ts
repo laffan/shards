@@ -31,6 +31,7 @@ import {
   length,
   max,
   mix,
+  modelViewMatrix,
   modelWorldMatrix,
   modelWorldMatrixInverse,
   mx_fractal_noise_float,
@@ -47,8 +48,10 @@ import {
   sin,
   smoothstep,
   step,
+  attribute,
   uniform,
   uv,
+  varying,
   vec2,
   vec3,
   vec4,
@@ -69,6 +72,12 @@ export class ItemUniforms {
   readonly tearLines = [uniform(new Vector4()), uniform(new Vector4()), uniform(new Vector4())];
   /** Editor selection highlight, 0..1. */
   readonly selected = uniform(0);
+  /**
+   * How far the item is into a passage of real playback (intermittent or
+   * loop), 0..1: a video crossfades from its camera-picked frame to the
+   * playing clip, a sound's shape follows the passage being heard.
+   */
+  readonly live = uniform(0);
 
   apply(item: Item, itemSeed: number): void {
     this.distortion.value = item.distortion;
@@ -94,20 +103,42 @@ export function motion(shared: ShardUniforms, iu: ItemUniforms): TSLNode {
   return shared.angularSpeed.mul(iu.response).mul(shared.sensitivity);
 }
 
-/** Warp a UV by noise that the camera pushes around. */
-export const warpUV = (uvIn: TSLNode, shared: ShardUniforms, iu: ItemUniforms, strength: TSLNode = float(1)): TSLNode => {
-  const d = drive(shared, iu);
-  const p = vec3(uvIn.mul(2.6), iu.seed).add(d.mul(1.4));
-  const n = mx_fractal_noise_vec3(p, 3, 2.0, 0.5);
-  return uvIn.add(n.xy.mul(iu.distortion).mul(0.07).mul(strength));
+/**
+ * Turn a strip's UV so its text reads upright and left to right from wherever
+ * it is seen: the strip's `along` and `across` attributes (see buildRibbon)
+ * are taken into view space, and u or v is flipped where they point left or
+ * down on screen. Seen from behind, this un-mirrors it; seen upside down, it
+ * turns it round.
+ */
+export const readableUV = (uvIn: TSLNode): TSLNode => {
+  const alongView = varying(modelViewMatrix.mul(vec4(attribute('along', 'vec3'), 0)).xyz);
+  const acrossView = varying(modelViewMatrix.mul(vec4(attribute('across', 'vec3'), 0)).xyz);
+  const u = select(alongView.x.lessThan(0), uvIn.x.negate(), uvIn.x);
+  const v = select(acrossView.y.lessThan(0), float(1).sub(uvIn.y), uvIn.y);
+  return vec2(u, v);
 };
 
-/** Item-level pixelation; the block size also breathes with the camera. */
-export const pixelateUV = (uvIn: TSLNode, shared: ShardUniforms, iu: ItemUniforms): TSLNode => {
+/**
+ * Warp a UV by noise that the camera pushes around. `aspect` is how much
+ * longer one unit of u is than one unit of v on the surface: a strip of text
+ * whose u runs once through the whole text has an aspect of many letters, and
+ * without it the warp would shift letters by whole words.
+ */
+export const warpUV = (uvIn: TSLNode, shared: ShardUniforms, iu: ItemUniforms, strength: TSLNode = float(1), aspect = 1): TSLNode => {
+  const d = drive(shared, iu);
+  const p = vec3(vec2(uvIn.x.mul(aspect), uvIn.y).mul(2.6), iu.seed).add(d.mul(1.4));
+  const n = mx_fractal_noise_vec3(p, 3, 2.0, 0.5);
+  const offset = n.xy.mul(iu.distortion).mul(0.07).mul(strength);
+  return uvIn.add(vec2(offset.x.div(aspect), offset.y));
+};
+
+/** Item-level pixelation; the block size also breathes with the camera. Blocks are square on the surface (see warpUV for `aspect`). */
+export const pixelateUV = (uvIn: TSLNode, shared: ShardUniforms, iu: ItemUniforms, aspect = 1): TSLNode => {
   const d = drive(shared, iu);
   const amount = pow(iu.pixelate, 0.55);
   const steps = mix(float(1400), float(5), amount).mul(float(1).add(d.x.mul(0.25)).add(d.y.mul(0.15)));
-  const snapped = floor(uvIn.mul(steps)).add(0.5).div(steps);
+  const perUnit = vec2(steps.mul(aspect), steps);
+  const snapped = floor(uvIn.mul(perUnit)).add(0.5).div(perUnit);
   return select(iu.pixelate.greaterThan(0.001), snapped, uvIn);
 };
 
@@ -210,6 +241,10 @@ export interface SurfaceOptions {
   soft?: boolean;
   /** Extra emissive glow of the image itself, 0..1. */
   glow?: number;
+  /** How strongly distortion warps the image (1 = the default; text wants less). */
+  warp?: number;
+  /** Length on the surface of one unit of u over one unit of v (see warpUV). */
+  uvAspect?: number;
 }
 
 /**
@@ -227,7 +262,7 @@ export function createSurfaceMaterial(o: SurfaceOptions): MeshPhysicalNodeMateri
   });
   const paper = new Color(o.paper ?? '#ece5d6');
   const baseUV = o.uvNode ?? uv();
-  const warped = pixelateUV(warpUV(baseUV, shared, iu), shared, iu);
+  const warped = pixelateUV(warpUV(baseUV, shared, iu, float(o.warp ?? 1), o.uvAspect ?? 1), shared, iu, o.uvAspect ?? 1);
   const tear = tearMask(baseUV, shared, iu);
   const styleMask = o.mask ? o.mask(baseUV) : float(1);
   const styleFibre = o.fibre ? o.fibre(baseUV) : float(0);

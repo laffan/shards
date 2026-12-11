@@ -9,7 +9,7 @@
 export * from './recipe/index';
 export * from './random';
 export * from './camera/response';
-export { ShardView, sphere, type Backend, type ShardViewEvents, type ShardViewOptions } from './render/view';
+export { ShardView, sphere, type Backend, type BusyState, type RenderMode, type ShardViewEvents, type ShardViewOptions } from './render/view';
 export { ShardUniforms } from './render/uniforms';
 export { MediaLoader, type LoadedMedia, type MediaLoaderOptions } from './media/loader';
 export { AudioEngine } from './media/audio';

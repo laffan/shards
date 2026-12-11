@@ -67,15 +67,15 @@ export function cameraTimeCPU(
 
 /**
  * A video as a frame atlas, with the frame chosen by the camera (see
- * `cameraTime`). Neighbouring frames are blended so scrubbing is smooth. In
- * `loop` mode the frame comes from `loopTime` (0..1) instead, which the view
- * advances.
+ * `cameraTime`). Neighbouring frames are blended so scrubbing is smooth.
+ * With a `live` texture (the item's own playing <video>), the image
+ * crossfades to it by the item's `live` uniform while a passage plays.
  */
 export function videoSource(
   atlas: VideoAtlas,
   shared: ShardUniforms,
   iu: ItemUniforms,
-  opts: { cycles?: number; offset?: number; loopTime?: TSLNode; span?: [number, number] } = {},
+  opts: { cycles?: number; offset?: number; loopTime?: TSLNode; span?: [number, number]; live?: Texture | null } = {},
 ): ImageSource {
   const { cols, rows, frames } = atlas;
   const [s0, s1] = opts.span ?? [0, 1];
@@ -97,7 +97,10 @@ export function videoSource(
     sample: (uv) => {
       const a = texture(atlas.texture, cell(f0, uv));
       const b = texture(atlas.texture, cell(f1, uv));
-      return vec4(mix(a.rgb, b.rgb, blend), 1);
+      const still = mix(a.rgb, b.rgb, blend);
+      if (!opts.live) return vec4(still, 1);
+      const playing = texture(opts.live, vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999))).rgb;
+      return vec4(mix(still, playing, iu.live), 1);
     },
   };
 }

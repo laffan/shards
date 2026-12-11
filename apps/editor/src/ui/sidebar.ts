@@ -77,7 +77,7 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
     const thumb = h(
       'div',
       { class: `thumb ${f.kind}` },
-      f.kind === 'photo' ? h('img', { src: s.url(f.path), alt: '', loading: 'lazy', draggable: false }) : icon(KIND_ICON[f.kind]),
+      f.kind === 'photo' ? thumbnail(f.hash, s.url(f.path)) : icon(KIND_ICON[f.kind]),
       here ? h('span', { class: 'in-shard-badge', title: 'In this shard' }, icon('check')) : null,
     );
     const more = iconButton('more', 'More', () =>
@@ -143,24 +143,59 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
   clear(root, panel);
 }
 
-/** Pointer-driven drag of a library file onto a shard row or the viewport. */
+/** The drag under way, if any: a new one (or a stray state) ends it first. */
+let endDrag: (() => void) | null = null;
+
+/**
+ * Pointer-driven drag of a library file onto a shard row or the viewport.
+ * Listens on the window, not the row: the library is redrawn while files are
+ * analysed, and a drag must survive its row being replaced. Every way a drag
+ * can end (release, cancel, Escape, the window losing focus, a release
+ * outside the window) removes the ghost.
+ */
 function dragSource(el: HTMLElement, hash: string, ctx: SidebarContext): void {
+  // The browser's own drag (of the thumbnail or a text selection) would steal the pointer.
+  el.addEventListener('dragstart', (e) => e.preventDefault());
   el.addEventListener('pointerdown', (down) => {
-    if ((down.target as HTMLElement).closest('button, .menu')) return;
-    if (down.button !== 0) return;
+    if ((down.target as HTMLElement).closest('button, .menu, input')) return;
+    if (down.button !== 0 || !down.isPrimary) return;
+    endDrag?.();
+    const name = el.querySelector('.name')?.textContent ?? 'file';
+    const id = down.pointerId;
     let ghost: HTMLElement | null = null;
     let over: HTMLElement | null = null;
-    const startX = down.clientX;
-    const startY = down.clientY;
     const target = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-drop-shard]') ?? null;
+
+    const finish = (at: { x: number; y: number } | null) => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('blur', cancel);
+      endDrag = null;
+      over?.classList.remove('drop-over');
+      document.body.classList.remove('dragging-file');
+      const dragged = !!ghost;
+      ghost?.remove();
+      ghost = null;
+      if (!dragged || !at) return;
+      const t = target(at.x, at.y);
+      const shard = t?.dataset.dropShard === 'current' ? ctx.shardId : t?.dataset.dropShard;
+      // Let the ghost disappear on screen before the (possibly long) work starts.
+      if (shard) requestAnimationFrame(() => setTimeout(() => ctx.addToShard(shard, [hash]), 0));
+    };
     const move = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      // Released outside the window: no pointerup came.
+      if (e.pointerType === 'mouse' && e.buttons === 0) return finish(null);
       if (!ghost) {
-        if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
-        ghost = h('div', { class: 'drag-ghost' }, icon('plus'), el.querySelector('.name')?.textContent ?? 'file');
+        if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6) return;
+        ghost = h('div', { class: 'drag-ghost' }, icon('plus'), name);
         document.body.append(ghost);
         document.body.classList.add('dragging-file');
-        el.setPointerCapture(e.pointerId);
+        window.getSelection()?.removeAllRanges();
       }
+      e.preventDefault();
       ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
       const t = target(e.clientX, e.clientY);
       if (t !== over) {
@@ -169,29 +204,51 @@ function dragSource(el: HTMLElement, hash: string, ctx: SidebarContext): void {
         over = t;
       }
     };
-    const up = (e: PointerEvent) => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', cancel);
-      document.body.classList.remove('dragging-file');
-      over?.classList.remove('drop-over');
-      if (ghost) {
-        ghost.remove();
-        const t = target(e.clientX, e.clientY);
-        const shard = t?.dataset.dropShard === 'current' ? ctx.shardId : t?.dataset.dropShard;
-        if (shard) ctx.addToShard(shard, [hash]);
-      }
+    const up = (e: PointerEvent) => e.pointerId === id && finish({ x: e.clientX, y: e.clientY });
+    const cancel = () => finish(null);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      finish(null);
     };
-    const cancel = () => {
-      ghost?.remove();
-      over?.classList.remove('drop-over');
-      document.body.classList.remove('dragging-file');
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', cancel);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', cancel);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('blur', cancel);
+    endDrag = () => finish(null);
   });
+}
+
+/** Small thumbnails, made once per file: the library is redrawn often, and full-size photos are slow to decode. */
+const thumbs = new Map<string, string>();
+const THUMB = 96;
+
+function thumbnail(hash: string, url: string): HTMLImageElement {
+  const cached = thumbs.get(hash);
+  const img = h('img', { alt: '', draggable: false, decoding: 'async', loading: 'lazy' });
+  if (cached) {
+    img.src = cached;
+    return img;
+  }
+  img.src = url;
+  img.addEventListener(
+    'load',
+    () => {
+      if (thumbs.has(hash) || !img.naturalWidth) return;
+      try {
+        const k = Math.min(1, (THUMB * 2) / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * k));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * k));
+        canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+        thumbs.set(hash, canvas.toDataURL('image/jpeg', 0.82));
+      } catch {
+        // A file the canvas may not read: keep using it as it is.
+        thumbs.set(hash, url);
+      }
+    },
+    { once: true },
+  );
+  return img;
 }

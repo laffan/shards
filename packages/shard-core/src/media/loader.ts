@@ -6,6 +6,7 @@
  */
 import {
   CanvasTexture,
+  Color,
   type Object3D,
   SRGBColorSpace,
   type Texture,
@@ -16,6 +17,9 @@ import {
 } from 'three/webgpu';
 import type { AssetRef } from '../recipe/schema';
 
+/** Linear RGB, 0..1. */
+export type RGB = [number, number, number];
+
 export interface LoadedPhoto {
   kind: 'photo';
   texture: Texture;
@@ -23,6 +27,8 @@ export interface LoadedPhoto {
   /** A small copy of the pixels, for palette and composites. */
   width: number;
   height: number;
+  /** The image's most characteristic colour (linear), for strands; null if it cannot be read. */
+  color: RGB | null;
 }
 export interface LoadedText {
   kind: 'text';
@@ -38,9 +44,18 @@ export interface VideoAtlas {
 export interface LoadedVideo {
   kind: 'video';
   atlas: VideoAtlas;
-  /** The element, for `loop` playback. */
+  /** The element the atlas was sampled from; players make their own from its `src`. */
   element: HTMLVideoElement;
   duration: number;
+  /** The clip's most characteristic colour (linear), for strands. */
+  color: RGB | null;
+  /**
+   * Frames of the atlas sampled so far. The atlas starts as the first frame
+   * in every cell, so the item can be shown at once, and fills in while it
+   * is on screen; `sampling` settles when every frame is in.
+   */
+  sampled: number;
+  sampling: Promise<void>;
 }
 export interface LoadedAudio {
   kind: 'audio';
@@ -70,11 +85,18 @@ export interface MediaLoaderOptions {
    * atlases and textures must be origin-clean.
    */
   viaBlob?: boolean;
+  /** Called when loaded media changes later (a video atlas filling in). */
+  onUpdate?: (media: LoadedMedia) => void;
 }
+
+/** Progress while one asset loads: 0..1 and what is happening. */
+export type LoadProgress = (fraction: number, label: string) => void;
 
 export class MediaLoader {
   private cache = new Map<string, Promise<LoadedMedia>>();
+  private settled = new Set<string>();
   private blobUrls: string[] = [];
+  private disposed = false;
 
   constructor(private readonly options: MediaLoaderOptions = {}) {}
 
@@ -84,16 +106,24 @@ export class MediaLoader {
     return new URL(asset.path ?? '', base).href;
   }
 
-  load(asset: AssetRef): Promise<LoadedMedia> {
+  /** Whether an asset is loaded already (so a view can skip its progress). */
+  has(asset: AssetRef): boolean {
+    return (asset.kind === 'text' && asset.text !== undefined) || this.settled.has(`${asset.kind}:${this.url(asset)}`);
+  }
+
+  load(asset: AssetRef, progress?: LoadProgress): Promise<LoadedMedia> {
     if (asset.kind === 'text' && asset.text !== undefined) {
       return Promise.resolve({ kind: 'text', text: asset.text });
     }
     const key = `${asset.kind}:${this.url(asset)}`;
     let p = this.cache.get(key);
     if (!p) {
-      p = this.loadUncached(asset);
+      p = this.loadUncached(asset, progress);
       this.cache.set(key, p);
-      p.catch(() => this.cache.delete(key));
+      p.then(
+        () => this.settled.add(key),
+        () => this.cache.delete(key),
+      );
     }
     return p;
   }
@@ -108,7 +138,7 @@ export class MediaLoader {
     return blobUrl;
   }
 
-  private async loadUncached(asset: AssetRef): Promise<LoadedMedia> {
+  private async loadUncached(asset: AssetRef, progress?: LoadProgress): Promise<LoadedMedia> {
     switch (asset.kind) {
       case 'text': {
         const res = await fetch(this.url(asset));
@@ -120,11 +150,11 @@ export class MediaLoader {
         texture.colorSpace = SRGBColorSpace;
         texture.anisotropy = 8;
         texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
-        const img = texture.image as { width: number; height: number };
-        return { kind: 'photo', texture, aspect: img.width / img.height, width: img.width, height: img.height };
+        const img = texture.image as CanvasImageSource & { width: number; height: number };
+        return { kind: 'photo', texture, aspect: img.width / img.height, width: img.width, height: img.height, color: keyColor(img) };
       }
       case 'video':
-        return loadVideo(await this.source(asset));
+        return loadVideo(await this.source(asset), progress, (m) => this.options.onUpdate?.(m), () => this.disposed);
       case 'audio':
         return loadAudio(await this.source(asset));
       case 'model':
@@ -133,6 +163,7 @@ export class MediaLoader {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const p of this.cache.values()) {
       p.then((m) => {
         if (m.kind === 'photo') m.texture.dispose();
@@ -170,8 +201,14 @@ function once(target: EventTarget, ok: string, fail = 'error'): Promise<void> {
  * Sample the video into a grid of frames once, at load. Scrub playback then
  * picks frames in the shader from camera state, which is exact, fast and the
  * same every time — unlike seeking a <video> element per frame.
+ *
+ * Seeking is slow where keyframes are far apart (each seek decodes from the
+ * keyframe before it), so the load resolves after the first frame, put in
+ * every cell; the rest are sampled afterwards, in order, and the texture is
+ * refreshed as they come in. The desktop app re-encodes imported videos
+ * with a keyframe every second, which makes this quick.
  */
-async function loadVideo(src: string): Promise<LoadedVideo> {
+async function loadVideo(src: string, progress: LoadProgress | undefined, updated: (m: LoadedVideo) => void, cancelled: () => boolean): Promise<LoadedVideo> {
   const video = document.createElement('video');
   video.crossOrigin = 'anonymous';
   video.muted = true;
@@ -190,19 +227,111 @@ async function loadVideo(src: string): Promise<LoadedVideo> {
   canvas.width = cellW * cols;
   canvas.height = cellH * rows;
   const ctx = canvas.getContext('2d')!;
-  for (let i = 0; i < frames; i++) {
-    const t = duration > 0 ? ((i + 0.5) / frames) * duration : 0;
-    if (Math.abs(video.currentTime - t) > 1e-3) {
-      video.currentTime = t;
-      await once(video, 'seeked');
-    }
-    ctx.drawImage(video, (i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH);
-  }
+  const timeOf = (i: number) => (duration > 0 ? ((i + 0.5) / frames) * duration : 0);
+  const seek = async (t: number) => {
+    if (Math.abs(video.currentTime - t) <= 1e-3) return;
+    video.currentTime = t;
+    await once(video, 'seeked');
+  };
+  const cell = (i: number) => [(i % cols) * cellW, Math.floor(i / cols) * cellH] as const;
+
+  progress?.(0.2, 'first frame');
+  await seek(timeOf(0));
+  ctx.drawImage(video, 0, 0, cellW, cellH);
+  for (let i = 1; i < frames; i++) ctx.drawImage(canvas, 0, 0, cellW, cellH, ...cell(i), cellW, cellH);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.magFilter = LinearFilter;
-  return { kind: 'video', atlas: { texture, cols, rows, frames, aspect }, element: video, duration };
+
+  const media: LoadedVideo = {
+    kind: 'video',
+    atlas: { texture, cols, rows, frames, aspect },
+    element: video,
+    duration,
+    color: keyColor(canvas),
+    sampled: 1,
+    sampling: Promise.resolve(),
+  };
+  media.sampling = (async () => {
+    // Give the first frame (and whatever else is loading) a moment first.
+    await new Promise((r) => setTimeout(r, 50));
+    let last = performance.now();
+    for (let i = 1; i < frames; i++) {
+      if (cancelled()) return;
+      try {
+        await seek(timeOf(i));
+      } catch {
+        break;
+      }
+      ctx.drawImage(video, ...cell(i), cellW, cellH);
+      media.sampled = i + 1;
+      // Re-uploading the atlas (and its mipmaps) is not free: once a second is plenty.
+      const now = performance.now();
+      if (now - last > 1000 || i === frames - 1) {
+        last = now;
+        texture.needsUpdate = true;
+        updated(media);
+      }
+    }
+    media.sampled = frames;
+    texture.needsUpdate = true;
+    updated(media);
+  })();
+  return media;
+}
+
+/**
+ * An image's most characteristic colour: the strongest hue (by saturation ×
+ * brightness over a small copy), or its mean where it has hardly any colour.
+ * Linear RGB. Null where the pixels cannot be read (a cross-origin image).
+ */
+export function keyColor(image: CanvasImageSource): RGB | null {
+  try {
+    const n = 24;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = n;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(image, 0, 0, n, n);
+    const data = ctx.getImageData(0, 0, n, n).data;
+    const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+    let mr = 0;
+    let mg = 0;
+    let mb = 0;
+    let colourful = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i] / 255;
+      const g = data[i + 1] / 255;
+      const b = data[i + 2] / 255;
+      mr += r;
+      mg += g;
+      mb += b;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const sat = max > 0 ? (max - min) / max : 0;
+      const w = sat * sat * max;
+      if (w < 0.01) continue;
+      const d = max - min || 1;
+      let hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      if (hue < 0) hue += 6;
+      const bin = bins[Math.floor(hue * 2) % 12];
+      bin.w += w;
+      bin.r += r * w;
+      bin.g += g * w;
+      bin.b += b * w;
+      colourful += w;
+    }
+    const count = data.length / 4;
+    const best = bins.reduce((a, b) => (b.w > a.w ? b : a));
+    const pick: RGB = colourful / count > 0.025 && best.w > 0 ? [best.r / best.w, best.g / best.w, best.b / best.w] : [mr / count, mg / count, mb / count];
+    // Strands are thin: lift dark colours so they still read.
+    const lift = Math.max(...pick) < 0.35 ? 0.35 / Math.max(0.05, Math.max(...pick)) : 1;
+    const c = new Color().setRGB(pick[0] * lift, pick[1] * lift, pick[2] * lift, SRGBColorSpace);
+    return [c.r, c.g, c.b];
+  } catch {
+    return null;
+  }
 }
 
 async function loadAudio(src: string): Promise<LoadedAudio> {
@@ -303,44 +432,75 @@ export function textStrip(text: string, o: TextStripOptions): { texture: CanvasT
   return { texture, aspect: width / height };
 }
 
-/** Split text into page-sized chunks at word boundaries. */
-export function paginate(text: string, pages: number): string[] {
-  const words = text.replace(/\s+/g, ' ').trim().split(' ');
-  const per = Math.max(1, Math.ceil(words.length / pages));
+/**
+ * Split text into pages at word boundaries, words shared out evenly: at
+ * least `pages` of them (if there are that many words), more (up to 24)
+ * where that keeps a page under `maxWords`, so type stays large.
+ */
+export function paginate(text: string, pages: number, maxWords = 45): string[] {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (!words.length) return [''];
+  const count = Math.min(words.length, Math.max(1, Math.min(24, Math.max(pages, Math.ceil(words.length / maxWords)))));
   const out: string[] = [];
-  for (let i = 0; i < words.length; i += per) out.push(words.slice(i, i + per).join(' '));
-  return out.length ? out : [''];
+  for (let k = 0; k < count; k++) out.push(words.slice(Math.floor((k * words.length) / count), Math.floor(((k + 1) * words.length) / count)).join(' '));
+  return out;
 }
 
-/** A page of wrapped text on paper, as a texture. */
+/** Lines of `text` wrapped to `maxWidth` in the context's current font. */
+function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * A page of wrapped text on paper, as a texture. The type is set as large as
+ * the page allows (within a book-like range), so a short page reads from a
+ * distance and a long one still fits.
+ */
 export function textPage(text: string, o: { font: string; ink: string; paper: string; size?: number }): CanvasTexture {
-  const size = o.size ?? 512;
+  const size = o.size ?? 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = Math.round(size * 1.3);
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = o.paper;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const px = Math.round(size / 17);
-  ctx.font = `${px}px ${FONT_STACKS[o.font] ?? FONT_STACKS.serif}`;
+  const margin = size * 0.09;
+  const maxW = canvas.width - margin * 2;
+  const maxH = canvas.height - margin * 2;
+  const stack = FONT_STACKS[o.font] ?? FONT_STACKS.serif;
+  const fontFor = (px: number) => `500 ${px}px ${stack}`;
+  const lead = 1.3;
+  // The largest size whose wrapped text fits the page.
+  let lo = Math.round(size / 34);
+  let hi = Math.round(size / 8);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    ctx.font = fontFor(mid);
+    if (wrap(ctx, text, maxW).length * mid * lead <= maxH) lo = mid;
+    else hi = mid - 1;
+  }
+  const px = lo;
+  ctx.font = fontFor(px);
   ctx.fillStyle = o.ink;
   ctx.textBaseline = 'top';
-  const margin = size * 0.1;
-  const maxW = canvas.width - margin * 2;
   let y = margin;
-  let lineText = '';
-  for (const word of text.split(' ')) {
-    const test = lineText ? `${lineText} ${word}` : word;
-    if (ctx.measureText(test).width > maxW && lineText) {
-      ctx.fillText(lineText, margin, y);
-      y += px * 1.45;
-      lineText = word;
-      if (y > canvas.height - margin) break;
-    } else {
-      lineText = test;
-    }
+  for (const line of wrap(ctx, text, maxW)) {
+    if (y + px > canvas.height - margin * 0.5) break;
+    ctx.fillText(line, margin, y);
+    y += px * lead;
   }
-  if (y <= canvas.height - margin) ctx.fillText(lineText, margin, y);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 8;

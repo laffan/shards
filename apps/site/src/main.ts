@@ -45,16 +45,27 @@ async function main(): Promise<void> {
   });
   document.documentElement.dataset.backend = view.backend;
   view.on('itemError', ({ id, error }) => console.warn(`item ${id} could not be shown:`, error));
+  view.on('busy', (state) => {
+    status.textContent = state ? `${state.label}${state.total ? ` ${Math.round((Math.min(state.done, state.total) / state.total) * 100)}%` : '…'}` : '';
+  });
 
   document.title = recipe.title ? `${recipe.title} · Shards` : 'Shards';
   $('title').textContent = recipe.title;
   $('description').textContent = recipe.description ?? '';
   const caption = $('caption');
   caption.hidden = !recipe.title;
-  // The caption fades once the shard has been turned a little.
-  let turned = 0;
-  view.on('frame', () => {
-    if (++turned === 90) caption.classList.add('faded');
+  // The caption fades once the shard has been turned a little (frames are
+  // also drawn while it moves by itself, so count camera travel, not frames).
+  let start: { azimuth: number; elevation: number } | null = null;
+  const fade = view.on('frame', ({ pose }) => {
+    start ??= { azimuth: pose.azimuth, elevation: pose.elevation };
+    if (Math.abs(pose.azimuth - start.azimuth) + Math.abs(pose.elevation - start.elevation) > 0.6) {
+      caption.classList.add('faded');
+      fade();
+    }
+  });
+  view.on('focus', ({ id }) => {
+    if (id) caption.classList.add('faded');
   });
 
   const mode = $<HTMLButtonElement>('mode');
@@ -81,8 +92,9 @@ async function main(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'm' || e.key === 'M') toggleMode();
     if (e.key === 's' || e.key === 'S') void toggleSound();
+    if (e.key === 'Escape') view.unfocus();
   });
-  const hasSound = recipe.items.some((i) => recipe.assets[i.asset]?.kind === 'audio');
+  const hasSound = recipe.items.some((i) => ['audio', 'video'].includes(recipe.assets[i.asset]?.kind ?? ''));
   sound.hidden = !hasSound;
   $('controls').hidden = false;
 

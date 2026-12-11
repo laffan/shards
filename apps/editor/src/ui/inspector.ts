@@ -75,6 +75,12 @@ function choice(ctx: InspectorContext, base: Recipe, path: string, label: string
   return el;
 }
 
+function choiceLabelled(ctx: InspectorContext, base: Recipe, path: string, label: string, options: readonly [string, string][], help?: string) {
+  const el = select({ label, value: String(getIn(base, path)), options, help, onChange: (v) => ctx.commit(setIn(base, path, v)) });
+  el.dataset.key = path;
+  return el;
+}
+
 function flag(ctx: InspectorContext, base: Recipe, path: string, label: string) {
   const el = checkbox({ label, checked: Boolean(getIn(base, path)), onChange: (v) => ctx.commit(setIn(base, path, v)) });
   el.dataset.key = path;
@@ -182,11 +188,7 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
         : null,
     ]),
     kind === 'video' || kind === 'audio'
-      ? group('item.media', kind === 'video' ? 'Playback' : 'Sound', [
-          choice(ctx, r, `${p}.media.playback`, 'Playback', ['scrub', 'loop']),
-          num(ctx, r, `${p}.media.volume`, 'Volume', 0, 1),
-          num(ctx, r, `${p}.media.start`, 'Starts at', 0, Math.max(1, asset?.meta?.duration ?? analysis?.stats.duration ?? 60), { format: (v) => `${v.toFixed(1)} s` }),
-        ])
+      ? group('item.media', kind === 'video' ? 'Playback' : 'Sound', mediaFields(ctx, r, p, item, Math.max(1, asset?.meta?.duration ?? analysis?.stats.duration ?? 60)), true)
       : null,
     h(
       'div',
@@ -201,6 +203,51 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
     ),
     analysisBlock(ctx, analysis, asset?.hash),
   );
+}
+
+const PLAYBACK: [string, string][] = [
+  ['intermittent', 'Now and then'],
+  ['scrub', 'Follows the camera'],
+  ['loop', 'Continuously'],
+];
+
+function mediaFields(ctx: InspectorContext, r: Recipe, p: string, item: Item, duration: number): HTMLElement[] {
+  const playback = item.media?.playback ?? 'intermittent';
+  const secs = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} s`;
+  return ([
+    choiceLabelled(ctx, r, `${p}.media.playback`, 'Plays', PLAYBACK, 'Now and then: short passages with rests between. Follows the camera: turning the shard moves through it. Continuously: on a loop.'),
+    playback === 'intermittent' ? num(ctx, r, `${p}.media.interval`, 'Rests about', 2, 120, { format: secs, help: 'Average time between passages' }) : null,
+    playback === 'intermittent' ? num(ctx, r, `${p}.media.length`, 'Passages about', 1, Math.min(120, Math.max(2, duration)), { format: secs, help: 'Average length of a passage' }) : null,
+    num(ctx, r, `${p}.media.volume`, 'Volume', 0, 1),
+    num(ctx, r, `${p}.media.start`, 'Starts at', 0, duration, { format: (v) => `${v.toFixed(1)} s` }),
+  ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x);
+}
+
+/** Colours offered for a new core light, in turn. */
+const LIGHT_COLOURS = ['#ff6a3d', '#4f8cff', '#b45cff', '#38d6a0', '#ffd166', '#ff4f9a'];
+
+function lightFields(ctx: InspectorContext, r: Recipe): HTMLElement[] {
+  const lights = r.core.lights;
+  const rows = lights.map((_, j) =>
+    h(
+      'div',
+      { class: 'light-row' },
+      h('div', { class: 'row' }, color(ctx, r, `core.lights.${j}.color`, `Light ${j + 1}`), iconButton('close', `Remove light ${j + 1}`, () => ctx.commit(setIn(r, 'core.lights', lights.filter((__, k) => k !== j))))),
+      num(ctx, r, `core.lights.${j}.intensity`, 'Strength', 0, 4),
+      num(ctx, r, `core.lights.${j}.distance`, 'Distance', 0, 6, { help: 'From the centre, in core radii; it circles slowly' }),
+    ),
+  );
+  return ([
+    h('p', { class: 'muted' }, lights.length ? 'Coloured lights circling the core; the corona and strands take on their colours.' : 'Only the core light. Add coloured lights that circle the core.'),
+    ...rows,
+    lights.length < 6
+      ? h(
+          'div',
+          { class: 'actions-buttons' },
+          button('Add light', () => ctx.commit(setIn(r, 'core.lights', [...lights, { color: LIGHT_COLOURS[lights.length % LIGHT_COLOURS.length], intensity: 1, distance: 1.4 }])), { class: 'small' }, 'plus'),
+        )
+      : null,
+  ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x);
 }
 
 function paramField(ctx: InspectorContext, r: Recipe, path: string, ps: ParamSpec, value: unknown): HTMLElement {
@@ -276,22 +323,26 @@ function shardPanel(ctx: InspectorContext): HTMLElement {
       num(ctx, r, 'core.lensing', 'Lensing', 0, 1),
       num(ctx, r, 'core.pull', 'Pull', 0, 1, { help: 'How strongly items are drawn toward the core' }),
     ], true),
-    group('shard.thorns', 'Thorns and strands', [
-      num(ctx, r, 'thorns.count', 'Thorns', 0, 600, { int: true }),
+    group('shard.lights', 'Coloured lights', lightFields(ctx, r)),
+    group('shard.thorns', 'Strands and thorns', [
+      num(ctx, r, 'thorns.strands', 'Strands', 0, 400, { int: true, help: 'Threads woven round the whole shard' }),
+      color(ctx, r, 'thorns.strandColor', 'Strand colour'),
+      num(ctx, r, 'thorns.strandTint', 'Media colour', 0, 1, { help: 'How much strands take on the colours of the photos and videos they pass' }),
+      num(ctx, r, 'thorns.count', 'Thorns', 0, 600, { int: true, help: 'Spikes from the core; none by default' }),
       num(ctx, r, 'thorns.length.0', 'Shortest', 0.1, 12),
       num(ctx, r, 'thorns.length.1', 'Longest', 0.1, 12),
       num(ctx, r, 'thorns.thickness', 'Thickness', 0.005, 0.5),
       num(ctx, r, 'thorns.curl', 'Curl', 0, 1),
       num(ctx, r, 'thorns.barbs', 'Barbs', 0, 1),
       num(ctx, r, 'thorns.roughness', 'Roughness', 0, 1),
-      color(ctx, r, 'thorns.color', 'Colour'),
-      num(ctx, r, 'thorns.strands', 'Strands', 0, 400, { int: true }),
+      color(ctx, r, 'thorns.color', 'Thorn colour'),
     ]),
     group('shard.atmosphere', 'Atmosphere', [
       color(ctx, r, 'atmosphere.background', 'Background'),
       num(ctx, r, 'atmosphere.dust', 'Dust', 0, 1),
       num(ctx, r, 'atmosphere.haze', 'Haze', 0, 1),
       num(ctx, r, 'atmosphere.reflections', 'Reflections', 0, 1),
+      num(ctx, r, 'atmosphere.drift', 'Drift', 0, 1, { help: 'Motion of its own: strands sway, dust floats, lights circle. 0 is still.' }),
     ]),
     group('shard.camera', 'Camera', [
       choice(ctx, r, 'camera.mode', 'Response', ['pose', 'accumulate']),

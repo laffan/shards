@@ -87,6 +87,11 @@ export class OrbitControls {
     return changed;
   }
 
+  /** Whether a pointer is down on the view now. */
+  get dragging(): boolean {
+    return this.pointers.size > 0;
+  }
+
   get active(): boolean {
     return this.pointers.size > 0 || Math.abs(this.velocity.az) + Math.abs(this.velocity.el) > 1e-4 || this.zoomTarget !== this.pose.distance;
   }

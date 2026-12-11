@@ -15,6 +15,7 @@ mod events;
 mod github;
 mod gitops;
 mod http;
+mod media;
 mod preview;
 mod projects;
 mod secrets;

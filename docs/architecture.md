@@ -73,8 +73,28 @@ that every material and the post chain read:
 
 The orbit controller writes them once a frame.
 
-**The shard changes only when the camera moves.**
-- The view renders on demand.
+**What changes the image.** The camera, above all, and a little motion of the
+shard's own.
+- The view draws a frame when something changes: the camera moves or eases,
+  the recipe changes, media finishes loading, the camera flies to or from an
+  item (click an item to fly to it, click again to fly back).
+- The shard's own motion (`atmosphere.drift`: strands sway, dust floats,
+  coloured core lights circle; `media.playback` `intermittent` or `loop`:
+  videos and sounds play passages) is drawn at up to 30 frames a second, and
+  less often when animation frames come late, since the rest of the page
+  shares the GPU. With drift 0 and nothing playing, the view draws only on
+  change, as before.
+- Two views of the same shard: **rendered** (lit, shadowed, post-processed,
+  moving) and **flat** (unlit colour with a facing-ratio shade, no
+  post-processing, still), for quick edits on modest hardware. A flat material
+  reuses its full material's colour and vertex nodes, so shapes and images
+  match. The editor's viewport toolbar switches between them.
+- Rebuilt items are compiled before they are shown (through the scene pass,
+  with drawing paused meanwhile: three's compile works in slices between
+  frames, and a frame drawn between slices leaves the renderer's state
+  wrong), and media loads report progress, so the editor can say what it is
+  doing instead of freezing. A video's frame atlas starts as its first frame
+  and fills in while it is on screen.
 - `camera/response.ts` turns camera pose into the phase every effect reads:
   - `pose` (the default): the phase is a pure function of the current pose, so
     returning to a viewpoint returns to the same image;
@@ -142,7 +162,16 @@ The **webview** (`src/`) is plain TypeScript with no framework:
   settings.
 - The intake host and the `shard-core` viewport.
 - Library items are dragged with pointer events, so the same code works with
-  touch.
+  touch. The drag listens on the window, not the row (the library is redrawn
+  while files are analysed), the browser's own image drag is turned off, and
+  every way a drag can end removes its ghost.
+- The viewport has a toolbar (top right: rendered / flat, sound, back to the
+  whole shard) and a progress card (bottom) for loading, building and
+  compiling.
+- The right column is the inspector, with the layers panel at its foot (the
+  inspector scrolls underneath): every item in the shard, to select (opens its
+  inspector), rename (double-click or F2), hide while editing (the eye; not
+  saved, the published shard still shows it) or fly to.
 - Every border is a splitter, with its position saved.
 - The look follows conspiracy's design system:
   - `src/styles/base.css` sets four seed colours per theme (`--bg`, `--fg`,
@@ -164,6 +193,7 @@ network:
 | `secrets` | GitHub token and AI keys in the OS keychain, service `app.shards.editor`. No secret is ever sent to the webview, which only learns whether each one is set. |
 | `settings`, `store` | `settings.json`, the project registry, safe paths inside a project. |
 | `projects` | Create, open, clone, rename, delete; library import (content-addressed); runtime sync. |
+| `media` | Finds ffmpeg (`SHARDS_FFMPEG`, beside the app, `PATH`, Homebrew/MacPorts folders) and re-encodes imported videos: at most 960 px on the long side and 30 fps, H.264 with a keyframe every second (the viewer seeks to sample frames), AAC, metadata stripped. Without ffmpeg, videos are imported as they are, with a warning. |
 | `gitops` | Status, log, commit-all, pull (fast-forward or clean merge), push, all through libgit2. |
 | `github` | Who the token belongs to; create a repository; turn on Pages. |
 | `ai/*` | Every AI call, the model catalog with prices, and the spend ledger (`usage.jsonl`). |

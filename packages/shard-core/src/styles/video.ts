@@ -1,7 +1,9 @@
 /**
- * Video styles. Frames come from a pre-extracted atlas and are chosen by the
- * camera (`scrub`, the default), so the video moves only when the view does;
- * `loop` playback advances on its own and is opt-in per item.
+ * Video styles. At rest, frames come from a pre-extracted atlas and are
+ * chosen by the camera, so the video moves only when the view does. With
+ * `intermittent` playback (the default) the item's own <video> plays a
+ * passage now and then and the image crossfades to it (`iu.live`); `loop`
+ * plays it all the time; `scrub` never plays it.
  */
 import { BufferAttribute, Color, FrontSide, Mesh, MeshPhysicalNodeMaterial } from 'three/webgpu';
 import {
@@ -53,7 +55,7 @@ function clip(ctx: StyleContext): ImageSource {
   ];
   return videoSource(ctx.media.atlas, ctx.shared, ctx.iu, {
     span,
-    loopTime: m?.playback === 'loop' ? ctx.loopTime : undefined,
+    live: ctx.player?.texture ?? null,
     offset: createRng(mixSeed(ctx.seed, 'clip')).next(),
   });
 }

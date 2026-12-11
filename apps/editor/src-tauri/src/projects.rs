@@ -304,7 +304,8 @@ const LIBRARY_INDEX: &str = "library/index.json";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryEntry {
-    /// sha256 of the file, hex.
+    /// sha256 of the file as it was imported, hex. (A video re-encoded on
+    /// import keeps its original's hash, so importing it again finds it.)
     pub hash: String,
     /// The original file name.
     pub name: String,
@@ -312,7 +313,7 @@ pub struct LibraryEntry {
     pub kind: String,
     pub ext: String,
     pub size: u64,
-    /// `library/files/<hash16>.<ext>`
+    /// `library/files/<hash16>.<ext>`; `.mp4` for a re-encoded video.
     pub path: String,
     pub added_at: i64,
 }
@@ -404,16 +405,57 @@ pub fn import(id: &str, paths: &[String]) -> Result<Vec<LibraryEntry>, String> {
             continue;
         }
         let (hash, size) = hash_file(&source)?;
-        let entry = add_entry(&root, &mut index, hash, &name, &ext, size, |dest| {
-            std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::copy(&source, dest).map(|_| ()).map_err(|e| format!("{name}: {e}"))
-        })?;
-        crate::events::info("files", format!("Added {name} ({}) to the library", crate::events::size(size)));
+        let known = index.files.iter().any(|f| f.hash == hash);
+        let reencoded = if !known && kind_of(&ext) == Some("video") { reencode(&root, &source, &hash, &name) } else { None };
+        let entry = match reencoded {
+            Some((temp, new_size)) => add_entry(&root, &mut index, hash, &name, "mp4", new_size, |dest| {
+                std::fs::rename(&temp, dest).map_err(|e| format!("{name}: {e}"))
+            })?,
+            None => add_entry(&root, &mut index, hash, &name, &ext, size, |dest| {
+                std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+                std::fs::copy(&source, dest).map(|_| ()).map_err(|e| format!("{name}: {e}"))
+            })?,
+        };
+        if !known {
+            let stored = if entry.size != size { format!(", {} after re-encoding", crate::events::size(entry.size)) } else { String::new() };
+            crate::events::info("files", format!("Added {name} ({}{stored}) to the library", crate::events::size(size)));
+        }
         out.push(entry);
     }
     task.finish(paths.len() as u64, paths.len() as u64);
     write_library(&root, &index)?;
     Ok(out)
+}
+
+/// Re-encode a video for the library (see `media`), into a temporary file
+/// beside where it will go. None, with a warning, where ffmpeg is missing or
+/// fails: the caller then imports the file as it is.
+fn reencode(root: &Path, source: &Path, hash: &str, name: &str) -> Option<(PathBuf, u64)> {
+    let Some(ff) = crate::media::ffmpeg() else {
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            crate::events::warn("files", "ffmpeg was not found, so videos are imported at their full size. Install it (for example `brew install ffmpeg`) and they will be made smaller.");
+        });
+        return None;
+    };
+    let dir = root.join("library/files");
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        crate::events::warn("files", format!("{name} was imported as it is: {e}"));
+        return None;
+    }
+    let temp = dir.join(format!(".import-{}.mp4", &hash[..16]));
+    let task = crate::events::task("files", format!("Re-encoding {name}"), "%");
+    match crate::media::transcode(&ff, source, &temp, |f| task.update((f * 100.0).round() as u64, 100)) {
+        Ok(()) => {
+            task.finish(100, 100);
+            let size = std::fs::metadata(&temp).map(|m| m.len()).unwrap_or(0);
+            Some((temp, size))
+        }
+        Err(e) => {
+            crate::events::warn("files", format!("{name} was imported as it is: {e}"));
+            None
+        }
+    }
 }
 
 /// The same, for bytes the webview already holds (a pasted text, a dropped blob).
@@ -422,7 +464,21 @@ pub fn import_bytes(id: &str, name: &str, bytes: &[u8]) -> Result<LibraryEntry, 
     let mut index = read_library(&root)?;
     let ext = ext_of(name);
     let hash = hex(&Sha256::digest(bytes));
-    let entry = add_entry(&root, &mut index, hash, name, &ext, bytes.len() as u64, |dest| store::write_atomic(dest, bytes))?;
+    let known = index.files.iter().any(|f| f.hash == hash);
+    let entry = if !known && kind_of(&ext) == Some("video") && crate::media::ffmpeg().is_some() {
+        // ffmpeg reads files: put the bytes in one first.
+        let source = std::env::temp_dir().join(format!("shards-import-{}.{ext}", &hash[..16]));
+        store::write_atomic(&source, bytes)?;
+        let reencoded = reencode(&root, &source, &hash, name);
+        let entry = match reencoded {
+            Some((temp, size)) => add_entry(&root, &mut index, hash, name, "mp4", size, |dest| std::fs::rename(&temp, dest).map_err(|e| format!("{name}: {e}"))),
+            None => add_entry(&root, &mut index, hash, name, &ext, bytes.len() as u64, |dest| store::write_atomic(dest, bytes)),
+        };
+        let _ = std::fs::remove_file(&source);
+        entry?
+    } else {
+        add_entry(&root, &mut index, hash, name, &ext, bytes.len() as u64, |dest| store::write_atomic(dest, bytes))?
+    };
     write_library(&root, &index)?;
     Ok(entry)
 }

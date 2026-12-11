@@ -12,6 +12,7 @@ import { type V3, emptyArrays, sweepTube, v3 } from '../geometry/tubes';
 import { ENVELOPE_BINS, waveformTexture } from '../media/loader';
 import { type ImageSource, cameraTime, textureSource } from '../media/source';
 import { createRng, mixSeed } from '../random';
+import { playbackOf } from '../recipe/schema';
 import { toBufferGeometry } from '../render/structure';
 import type { TSLNode } from '../render/uniforms';
 import { displace, drive } from '../tsl/surface';
@@ -43,9 +44,15 @@ function waveform(ctx: StyleContext): ImageSource {
   return textureSource(tex, 4);
 }
 
-/** The playhead (0..1) for this item, from the camera; `loopTime` in loop mode. */
+/**
+ * The playhead (0..1) for this item: where real playback is while a passage
+ * plays (intermittent) or always (loop); otherwise where the camera puts it.
+ */
 export function playhead(ctx: StyleContext): TSLNode {
-  return ctx.item.media?.playback === 'loop' ? ctx.loopTime : cameraTime(ctx.shared, ctx.iu, 2, audioOffset(ctx.seed));
+  const mode = playbackOf(ctx.item);
+  if (mode === 'loop') return ctx.loopTime;
+  const camera = cameraTime(ctx.shared, ctx.iu, 2, audioOffset(ctx.seed));
+  return mode === 'intermittent' ? select(ctx.iu.live.greaterThan(0.01), ctx.loopTime, camera) : camera;
 }
 
 /** A per-item offset so two audio items are not always at the same moment. */
@@ -70,7 +77,7 @@ function soundMaterial(ctx: StyleContext, opts: { roughness: number; clearcoat: 
   const head = playhead(ctx);
   // extra = (t along the part, time in the clip; < 0 for parts outside time).
   const timed = extra.y.greaterThanEqual(0);
-  const lit = select(timed, near(extra.y, head, 0.035), float(0));
+  const lit = select(timed, near(extra.y, head, 0.035), float(0)).mul(ctx.iu.live.mul(0.8).add(1));
   const tip = smoothstep(0.5, 1.0, extra.x);
   const c = vec3(color.r, color.g, color.b);
   m.emissiveNode = c

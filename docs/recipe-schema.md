@@ -75,8 +75,8 @@ else the first entry.
 | `description` | string | — | |
 | `seed` | uint32 | — (required) | root of every procedural choice |
 | `core` | object | see below | the glowing empty centre |
-| `thorns` | object | see below | the thorny structure binding everything |
-| `atmosphere` | object | see below | background, dust, haze, reflections |
+| `thorns` | object | see below | the strands woven round everything, and optional thorns |
+| `atmosphere` | object | see below | background, dust, haze, reflections, drift |
 | `camera` | object | see below | orbit limits and the camera-response mode |
 | `post` | object | see below | scene-wide effects (bloom, depth of field, grain, …) |
 | `assets` | map id → asset | `{}` | the files (or inline text) items present |
@@ -101,19 +101,29 @@ itself, which is in world units), so a shard scales as one piece.
 | `void` | 0–1 | `0.82` | 0: a solid glow; 1: a black centre ringed with light |
 | `lensing` | 0–1 | `0.45` | how strongly the core bends what is seen through it |
 | `pull` | 0–1 | `0.4` | how strongly items are drawn and stretched toward the core |
+| `lights` | array of up to 6 `{color, intensity, distance}` | `[]` | extra coloured lights circling the core (see below) |
+
+Each of `core.lights` is a point light that circles the centre on a seeded
+orbit, faster with more `atmosphere.drift`; the corona and the haze take on
+its colour on its side of the core. `color` `#rrggbb`; `intensity` 0–4
+(default `1`, relative to the core's own); `distance` 0–6 core radii from the
+centre (default `1.4`). Adding or removing a light recompiles every lit
+material once; changing one does not.
 
 ## `thorns`
 
 | field | range | default | meaning |
 |---|---|---|---|
-| `count` | 0–600 | `90` | number of thorns |
+| `count` | 0–600 | `0` | number of thorns (none by default) |
 | `length` | `[min, max]` core radii | `[1.2, 4.2]` | |
 | `thickness` | > 0, ≤ 1 core radii | `0.07` | at the base |
 | `curl` | 0–1 | `0.45` | how much thorns bend |
 | `barbs` | 0–1 | `0.35` | share of thorns that end in hooked barbs |
 | `roughness` | 0–1 | `0.28` | surface roughness |
 | `color` | `#rrggbb` | `#1a1412` | |
-| `strands` | 0–400 | `60` | fine threads binding items to the core and to each other |
+| `strands` | 0–400 | `20` | long, fine threads woven round the whole shard: one through each item, one through each linked pair, the rest wandering; each a closed loop that sways with `atmosphere.drift` (less near the items it passes through) |
+| `strandColor` | `#rrggbb` | `#a08f78` | the strands' own colour |
+| `strandTint` | 0–1 | `0.6` | how much a strand takes on the colour of the photos and videos it passes through (their most characteristic colour, found at load) |
 
 ## `atmosphere`
 
@@ -123,6 +133,7 @@ itself, which is in world units), so a shard scales as one piece.
 | `dust` | 0–1 | `0.35` | motes lit by the core |
 | `haze` | 0–1 | `0.2` | glow scattered around the core |
 | `reflections` | 0–1 | `0.35` | strength of the dim environment glossy surfaces reflect |
+| `drift` | 0–1 | `0.5` | motion of the shard's own: strands sway, dust floats, coloured lights circle. 0 is still (the shard then changes only when the camera moves or media plays) |
 
 ## `camera`
 
@@ -231,10 +242,15 @@ Spherical coordinates around the core's centre.
 
 | field | range | default | meaning |
 |---|---|---|---|
-| `playback` | `scrub` \| `loop` | `scrub` | `scrub`: the frame (video) or playback position (audio) is a function of the camera, so the shard still changes only when the camera moves. `loop`: plays on its own — breaks that rule; offered for comparison |
+| `playback` | `intermittent` \| `scrub` \| `loop` | `intermittent` | `intermittent`: plays a passage now and then, from a seeded point in the usable span, with rests between; a video shows its frame atlas (chosen by the camera, as in `scrub`) while resting and fades into live playback for a passage. `scrub`: the frame (video) or playback position (audio) is a function of the camera. `loop`: plays continuously |
+| `interval` | 2–300 seconds | `14` | `intermittent`: average rest between passages (each drawn 0.55–1.45× this) |
+| `length` | 1–120 seconds | `6` | `intermittent`: average passage (each drawn 0.65–1.35× this, within the span) |
 | `volume` | 0–1 | `0.8` | |
 | `start` | seconds | `0` | start of the usable span |
 | `end` | seconds | — | end of the usable span (default: the file's end) |
+
+Browsers start sound only after a click or key press, so a shard is silent
+until then; videos play muted until sound has started.
 
 ## `links`
 
@@ -270,19 +286,24 @@ the editor and the intake layout read them without loading the renderer.
   is. Params: `p` (int 1–7, 2), `q` (int 1–9, 3), `repeats` (1–8, 2; times
   the whole text runs along the string, which loops round the knot as often as
   that needs, up to ten laps; a short text repeats until the knot closes),
-  `height` (0.1–1.2, 0.35), `font` (`serif`|`mono`|`hand`, serif),
-  `ink` (colour, #f3e6cf), `glow` (0–1, 0.35).
+  `height` (0.1–1.2, 0.45), `font` (`serif`|`mono`|`hand`, serif),
+  `ink` (colour, #f3e6cf), `glow` (0–1, 0.15).
 - **`text.ribbon`** — Ribbon. Text printed along a twisting paper ribbon.
   *Distortion:* crinkle and ragged edges. Params: `width` (0.2–2, 0.7),
   `twist` (0–6, 1.5), `sweep` (0.15–1, 0.6), `font`, `paper` (#e9e0cf),
   `ink` (#1b1510).
-- **`text.ticker`** — Ticker tape spiralling out from the core. *Distortion:*
-  unspooling and kinks. Params: `turns` (0.5–6, 2.2), `width` (0.1–1, 0.3),
-  `rise` (0–2, 0.7), `paper` (#efe9d8), `ink` (#141414).
-- **`text.pages`** — Pages. The text split across small torn pages scattered
-  like leaves. *Distortion:* crumpling and tearing. Params: `pages` (int 1–24, 6),
-  `size` (page height, 0.4–3, 1.2), `spread` (0–1, 0.55), `font`, `paper` (#ebe3d2),
+- **`text.ticker`** — Ticker tape coiling round the core and out from it,
+  its face turned outward. *Distortion:* unspooling and kinks. Params: `turns`
+  (0.5–6, 2.2), `width` (0.1–1, 0.45), `rise` (0–2, 0.7; climb per turn, in
+  tape widths), `paper` (#efe9d8), `ink` (#141414).
+- **`text.pages`** — Pages. The text split across torn pages scattered round
+  the item like leaves, more pages than asked where that keeps each under 45
+  words. *Distortion:* crumpling and tearing. Params: `pages` (int 1–24, 6),
+  `size` (page height, 0.4–4, 2.2), `spread` (0–1, 0.4), `font`, `paper` (#ebe3d2),
   `ink` (#20160f).
+
+  Text on strips, tapes and pages is laid out so it reads left to right and
+  upright from wherever it is seen, and type is sized to fill the page.
 
 ### Photos
 

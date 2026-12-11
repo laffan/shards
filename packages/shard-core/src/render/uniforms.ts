@@ -3,9 +3,18 @@
  * (per-material tier), every pre-pass and the post-processing (scene-wide
  * tier). Nothing reads the camera directly for *change*: everything reads
  * these, so all three tiers always respond to the same state.
+ *
+ * Besides the camera there is one clock, `time`, for the shard's own motion
+ * (strands swaying, dust floating, coloured lights circling). It advances
+ * only while the view is animated, and every effect that reads it scales it
+ * by `drift`, so a recipe with `atmosphere.drift` 0 still changes only with
+ * the camera.
  */
-import { Color, Vector2, Vector4 } from 'three/webgpu';
-import { uniform } from 'three/tsl';
+import { Color, Vector2, Vector3, Vector4 } from 'three/webgpu';
+import { uniform, uniformArray } from 'three/tsl';
+
+/** The most extra lights a core can hold (`core.lights`). */
+export const MAX_CORE_LIGHTS = 6;
 import type { CameraPose, ResponseState } from '../camera/response';
 import type { Recipe } from '../recipe/schema';
 
@@ -36,6 +45,16 @@ export class ShardUniforms {
   readonly coreScreenRadius = uniform(0.05);
   /** Screen aspect (width / height), for screen-space effects. */
   readonly aspect = uniform(1);
+  /** Seconds of the shard's own motion; frozen while the view is not animated. */
+  readonly time = uniform(0);
+  /** `atmosphere.drift`: how much the shard moves on its own. */
+  readonly drift = uniform(0.5);
+  /**
+   * The core's extra lights: colour × relative intensity, and the direction
+   * from the centre each sits in now. Unused slots are black.
+   */
+  readonly lightColors: TSLNode = uniformArray(Array.from({ length: MAX_CORE_LIGHTS }, () => new Vector3()), 'vec3');
+  readonly lightDirs: TSLNode = uniformArray(Array.from({ length: MAX_CORE_LIGHTS }, () => new Vector3(0, 1, 0)), 'vec3');
 
   private smoothedSpeed = 0;
 
@@ -45,6 +64,18 @@ export class ShardUniforms {
     (this.coreColor.value as Color).set(recipe.core.color);
     this.coreIntensity.value = recipe.core.intensity;
     this.pull.value = recipe.core.pull;
+    this.drift.value = recipe.atmosphere.drift;
+    const colors = this.lightColors.array as Vector3[];
+    const c = new Color();
+    for (let i = 0; i < MAX_CORE_LIGHTS; i++) {
+      const light = recipe.core.lights[i];
+      if (light) {
+        c.set(light.color);
+        colors[i].set(c.r, c.g, c.b).multiplyScalar(light.intensity);
+      } else {
+        colors[i].set(0, 0, 0);
+      }
+    }
   }
 
   applyResponse(pose: CameraPose, state: ResponseState, dt: number): void {

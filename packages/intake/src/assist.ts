@@ -49,12 +49,12 @@ export const ASSIST_OUTPUT_SCHEMA: Record<string, unknown> = {
 const ITEM_PATHS = [
   'style', 'label', 'distortion', 'cameraResponse', 'hidden', 'reroll',
   'placement.azimuth', 'placement.elevation', 'placement.radius', 'placement.spin', 'placement.tilt', 'placement.scale', 'placement.facing',
-  'effects.pixelate', 'effects.tear', 'media.playback', 'media.volume',
+  'effects.pixelate', 'effects.tear', 'media.playback', 'media.volume', 'media.interval', 'media.length',
 ];
 const SECTION_PATHS: Record<string, string[]> = {
   core: ['radius', 'color', 'intensity', 'void', 'lensing', 'pull'],
-  thorns: ['count', 'length.0', 'length.1', 'thickness', 'curl', 'barbs', 'roughness', 'color', 'strands'],
-  atmosphere: ['background', 'dust', 'haze', 'reflections'],
+  thorns: ['count', 'length.0', 'length.1', 'thickness', 'curl', 'barbs', 'roughness', 'color', 'strands', 'strandColor', 'strandTint'],
+  atmosphere: ['background', 'dust', 'haze', 'reflections', 'drift'],
   camera: ['mode', 'sensitivity', 'fov', 'inertia', 'memory', 'distance.initial', 'distance.min', 'distance.max', 'initial.azimuth', 'initial.elevation'],
   post: [
     'grain', 'vignette', 'chromatic', 'exposure', 'toneMapping', 'bloom.strength', 'bloom.radius', 'bloom.threshold',
@@ -71,7 +71,7 @@ ${Object.entries(SECTION_PATHS)
   .join('\n')}
 Values are JSON: numbers, "#rrggbb" strings, true/false. Angles are radians. Sizes are in core radii. Amounts are 0–1.`;
 
-const SYSTEM = `You edit a "shard": a 3D arrangement of memories (photos, texts, sounds, videos, 3D models) around a glowing core, held together with thorns. Each item has a presentation style with parameters; "distortion" (0–1) is how distorted or fragmented it is and "cameraResponse" (0–1) how much it changes as the viewer orbits. A placement is spherical around the core: azimuth and elevation in radians, radius in core radii.
+const SYSTEM = `You edit a "shard": a 3D arrangement of memories (photos, texts, sounds, videos, 3D models) around a glowing core, held together by strands woven round everything (and, if wanted, thorns). Each item has a presentation style with parameters; "distortion" (0–1) is how distorted or fragmented it is and "cameraResponse" (0–1) how much it changes as the viewer orbits. A placement is spherical around the core: azimuth and elevation in radians, radius in core radii. Video and sound items play now and then ("media.playback" "intermittent": passages of about "media.length" seconds, about "media.interval" seconds apart), follow the camera ("scrub") or play continuously ("loop").
 
 You are given the shard and a request. Answer with the smallest set of operations that does what was asked, and a short reply. Only use the paths in the grammar. If the request cannot be done with them, return no operations and say why. Refer to items by their id.
 
@@ -238,7 +238,7 @@ function applyToItem(recipe: Recipe, item: Item, path: string, value: unknown): 
     item.style = spec.id;
     return;
   }
-  if (path.startsWith('media.') && !item.media) item.media = { playback: 'scrub', volume: 0.8, start: 0 };
+  if (path.startsWith('media.') && !item.media) item.media = { playback: 'intermittent', volume: 0.8, start: 0, interval: 14, length: 6 };
   if (['distortion', 'cameraResponse', 'effects.pixelate', 'effects.tear', 'media.volume'].includes(path)) value = clampUnit(value);
   setPath(item as unknown as Record<string, unknown>, path, value);
 }

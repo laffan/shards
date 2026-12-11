@@ -50,6 +50,8 @@ export class ShardPost {
     voidAmount: uniform(0.8),
   };
   private dofEnabled: boolean | null = null;
+  /** The scene pass: new materials are compiled against its render target, where they will be drawn. */
+  scenePass: ReturnType<typeof pass> | null = null;
 
   constructor(
     private readonly renderer: WebGPURenderer,
@@ -63,6 +65,7 @@ export class ShardPost {
   private build(dofOn: boolean): void {
     const { shared, u } = this;
     const scenePass = pass(this.scene, this.camera);
+    this.scenePass = scenePass;
     const color = scenePass.getTextureNode('output');
     const viewZ = scenePass.getViewZNode();
 
@@ -136,8 +139,12 @@ export class ShardPost {
 
   private focusOffset = 0;
 
-  render(): void {
-    this.u.focus.value = Math.max(0.1, this.camera.position.length() + this.focusOffset);
+  /**
+   * Draw a frame. `focusAt` is the distance from the camera to what should be
+   * sharp (the core's centre by default, a zoomed-in item while focused).
+   */
+  render(focusAt = this.camera.position.length(), focusOffsetWeight = 1): void {
+    this.u.focus.value = Math.max(0.1, focusAt + this.focusOffset * focusOffsetWeight);
     this.pipeline.render();
   }
 

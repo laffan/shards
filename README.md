@@ -25,6 +25,14 @@ Networks of shards come later; this first pass is about the single shard.
 You need Node 20.11 or later and pnpm 10 (`corepack enable`). For the desktop
 app you also need Rust (stable) and, on macOS, the Xcode command line tools.
 
+The editor re-encodes imported videos with ffmpeg if it can find it (no
+larger than 960 px on the long side, at most 30 fps, H.264 with a keyframe
+every second, AAC sound), which keeps projects small and lets the shard seek
+quickly. It looks beside the app, on `PATH`, and in the usual Homebrew,
+MacPorts and system folders; `SHARDS_FFMPEG` names a binary or, set to `off`,
+turns this off. ffmpeg is not bundled: without it videos are copied as they
+are, and the editor says so once.
+
 ```bash
 pnpm install
 ```
@@ -80,9 +88,19 @@ cd apps/editor/src-tauri && SHARDS_SECRETS=memory cargo test
    analysed as they arrive if a model and key are set in Settings → AI.
 3. Drag library items onto a shard in the list or onto the viewport, or press
    Add. New items are placed round the core from the connection graph.
-4. Select an item in the viewport or the inspector to change its style,
-   distortion and camera response. You can also type a request into the AI
-   box, for example "more thorns, calmer".
+4. Click an item in the viewport, or in the layers list under the
+   inspector, to change its style, distortion, camera response and playback.
+   Clicking an item also flies the camera to it; click it again, press Esc
+   or use "Whole shard" (top right) to fly back. You can also type a request
+   into the AI box, for example "more strands, calmer".
+   - Layers: double-click a name (or press F2) to rename the instance; the
+     eye hides an item for this session only, without changing the recipe.
+   - Top right of the viewport: sound on or off, and Rendered or Flat. Flat
+     draws every item with its image but no lighting, shadows, bloom or
+     motion, which is much cheaper; switch back to Rendered to see the
+     finished shard.
+   - Loading media, preparing shaders and other slow steps show a progress
+     card over the viewport.
 5. Preview shows the project's own site, served locally. Commit records the
    change. Publish creates a GitHub repository and turns on Pages; after
    that, the same button pushes `main`.
@@ -96,20 +114,33 @@ These have been run and checked:
 
 - The site renders the demo shard on WebGPU and on the WebGL 2 fallback.
   WebGPU was checked on a software adapter only (see the architecture doc).
-- All workspace tests pass: shard-core 26, intake 47, editor 3, Rust 24.
-  `cargo clippy` reports no warnings.
+- All workspace tests pass: shard-core 37, intake 47, editor 3, Rust 28.
+  `cargo clippy` reports no warnings. The Rust tests include re-encoding a
+  generated 1280×720, 60 fps clip with the system ffmpeg.
 - The editor UI, run in a browser against the stand-in backend, passed a
   scripted pass. The pass covered:
   - importing and analysing every media kind;
   - building the graph and laying out a seven-item shard;
   - picking items in the viewport;
   - slider edits, undo, the AI box, commit, settings and the preview.
+- A second scripted pass, in the same setting, covered:
+  - dragging library items onto the viewport, including the drag label
+    clearing after the drop, and the progress card;
+  - the Flat and Rendered views;
+  - flying to an item and back by clicking, and from the layers list;
+  - hiding and renaming in the layers list;
+  - the text styles (pages, ticker, knot) close up.
+  Timings from it are not meaningful: the browser drew with a software GPU,
+  far slower than any real one.
 
 These are written but have not been run:
 
 - The desktop app itself. No GUI session was available here, so nothing that
   needs Tauri has been exercised: the child-webview preview, drag-and-drop of
-  file paths, the keychain on macOS, and dialogs.
+  file paths, the keychain on macOS, dialogs, and the import progress for
+  re-encoding.
+- Sound. Intermittent playback of audio and of video sound was checked only
+  by its scheduling tests; nothing here could listen.
 - Live calls to Anthropic, OpenAI and GitHub. The request and response
   handling is unit-tested against recorded shapes, not against the live APIs.
 

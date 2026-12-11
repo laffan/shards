@@ -172,6 +172,7 @@ li:focus-within > .row-actions {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-user-drag: none;
   transition: background 0.12s;
 }
 .lib-item:hover {
@@ -189,6 +190,8 @@ li:focus-within > .row-actions {
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .lib-item .thumb img {
+  -webkit-user-drag: none;
+  pointer-events: none;
   width: 100%;
   height: 100%;
   border-radius: 7px;
@@ -330,6 +333,8 @@ li:focus-within > .row-actions {
 body.dragging-file,
 body.dragging-file * {
   cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
 
 /* ── inspector ─────────────────────────────────────────────────────────── */
@@ -676,4 +681,133 @@ details.group > summary:hover::before {
   margin-top: 10px;
   font-size: 0.85em;
   color: var(--faint);
+}
+
+/* ── layers ────────────────────────────────────────────────────────────── */
+
+.layer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px 8px;
+}
+.layer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 8px;
+  border-radius: 7px;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.layer:hover {
+  background: var(--hover);
+}
+.layer:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: -2px;
+}
+.layer.selected {
+  background: var(--accent-soft);
+}
+.layer-kind {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  color: var(--muted);
+}
+.layer-kind svg.ico {
+  width: 15px;
+  height: 15px;
+}
+.layer.selected .layer-kind {
+  color: var(--accent);
+}
+.layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.layer-name-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+}
+.layer.focused .layer-name::after {
+  content: ' · in view';
+  color: var(--faint);
+}
+.layer.temp-hidden .layer-name,
+.layer.temp-hidden .layer-kind,
+.layer.saved-hidden .layer-name {
+  opacity: 0.45;
+}
+.layer.saved-hidden .layer-name {
+  font-style: italic;
+}
+.layer-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--faint);
+  font-size: 0.78em;
+}
+.layer-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.layer-actions button.icon {
+  width: 24px;
+  height: 24px;
+  color: var(--faint);
+  opacity: 0;
+}
+.layer:hover .layer-actions button.icon,
+.layer:focus-within .layer-actions button.icon,
+.layer.selected .layer-actions button.icon,
+.layer-actions button.eye.off {
+  opacity: 1;
+}
+.layer-actions button.icon:hover:not(:disabled) {
+  color: var(--fg);
+}
+.layer-actions button.eye.off {
+  color: var(--accent);
+}
+@media (hover: none) {
+  .layer-actions button.icon {
+    opacity: 1;
+  }
+}
+#layers .show-all {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 0.85em;
+}
+#layers .list-empty {
+  padding: 8px 16px;
+}
+
+.light-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 6px;
+  padding: 6px 0 4px 10px;
+  border-left: 2px solid var(--hairline-strong);
+}
+.light-row .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.light-row .row .field {
+  flex: 1;
 }

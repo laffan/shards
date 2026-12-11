@@ -92,23 +92,37 @@ export const Effects = z.object({
 });
 export type Effects = z.infer<typeof Effects>;
 
-/** Time-based media. Playback is tied to the camera by default (`scrub`). */
+export const PLAYBACK_MODES = ['intermittent', 'scrub', 'loop'] as const;
+export type Playback = (typeof PLAYBACK_MODES)[number];
+
+/** Time-based media. */
 export const MediaSettings = z.object({
   /**
-   * `scrub`: the frame (or audio position) is a function of the camera, so the
-   * shard still only changes when the camera moves. `loop`: plays on its own;
-   * this breaks that rule and is offered for comparison only.
+   * `intermittent` (default): plays a passage now and then, on a seeded
+   * schedule, and rests between; while resting, a video shows the frame the
+   * camera picks. `scrub`: the frame (or audio position) is a function of the
+   * camera alone, so the item changes only when the camera moves. `loop`:
+   * plays all the time.
    */
-  playback: z.enum(['scrub', 'loop']).default('scrub'),
+  playback: z.enum(PLAYBACK_MODES).default('intermittent'),
   volume: Unit.default(0.8),
   /** Seconds into the file where the usable span starts and ends. */
   start: z.number().nonnegative().default(0),
   end: z.number().positive().optional(),
+  /** Intermittent playback: average seconds between passages. */
+  interval: z.number().min(2).max(300).default(14),
+  /** Intermittent playback: average length of a passage, seconds. */
+  length: z.number().min(1).max(120).default(6),
 });
 export type MediaSettings = z.infer<typeof MediaSettings>;
 
 export const ParamValue = z.union([z.number(), z.string(), z.boolean()]);
 export type ParamValue = z.infer<typeof ParamValue>;
+
+/** How an item's media plays when its recipe does not say. */
+export function playbackOf(item: { media?: { playback?: Playback } }): Playback {
+  return item.media?.playback ?? 'intermittent';
+}
 
 export const Item = z.object({
   id: Id,
@@ -141,12 +155,24 @@ export const Link = z.object({
 });
 export type Link = z.infer<typeof Link>;
 
+/** One extra coloured light in the core, beside its own. */
+export const CoreLight = z.object({
+  color: Color,
+  /** Relative to the core's own light (1 is as bright). */
+  intensity: z.number().min(0).max(4).default(1),
+  /** How far from the centre it sits, in core radii; it drifts round the core. */
+  distance: z.number().min(0).max(6).default(1.4),
+});
+export type CoreLight = z.infer<typeof CoreLight>;
+
 export const Core = z.object({
   /** World units; everything else in the shard is measured in core radii. */
   radius: z.number().positive().max(4).default(0.32),
   color: Color.default('#ffd2a1'),
   /** Brightness of the light the core emits (drives bloom). */
   intensity: z.number().min(0).max(40).default(6),
+  /** Extra coloured lights, at most six; the corona takes on their colours. */
+  lights: z.array(CoreLight).max(6).default([]),
   /** How empty the centre reads: 0 a solid glow, 1 a black hole ringed with light. */
   void: Unit.default(0.82),
   /** How strongly the core bends what is seen through it. */
@@ -157,7 +183,8 @@ export const Core = z.object({
 export type Core = z.infer<typeof Core>;
 
 export const Thorns = z.object({
-  count: z.number().int().min(0).max(600).default(90),
+  /** None by default: strands alone bind the shard. */
+  count: z.number().int().min(0).max(600).default(0),
   /** In core radii. */
   length: z
     .tuple([z.number().positive(), z.number().positive()])
@@ -170,8 +197,11 @@ export const Thorns = z.object({
   barbs: Unit.default(0.35),
   roughness: Unit.default(0.28),
   color: Color.default('#1a1412'),
-  /** Fine threads binding items to the core and to each other. */
-  strands: z.number().int().min(0).max(400).default(60),
+  /** Long fine threads that weave round the whole shard, through its items. */
+  strands: z.number().int().min(0).max(400).default(20),
+  strandColor: Color.default('#a08f78'),
+  /** How far strands take on the colours of the photos and videos they pass through, 0..1. */
+  strandTint: Unit.default(0.6),
 });
 export type Thorns = z.infer<typeof Thorns>;
 
@@ -182,6 +212,11 @@ export const Atmosphere = z.object({
   haze: Unit.default(0.2),
   /** Strength of the dim studio environment the glossy surfaces reflect. */
   reflections: Unit.default(0.35),
+  /**
+   * Motion of its own: strands sway, dust floats, coloured lights circle.
+   * 0 holds everything still, so the shard changes only with the camera.
+   */
+  drift: Unit.default(0.5),
 });
 export type Atmosphere = z.infer<typeof Atmosphere>;
 

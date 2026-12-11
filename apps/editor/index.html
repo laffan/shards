@@ -36,9 +36,26 @@
         </aside>
         <div id="split-left" class="split x" aria-label="Resize left panel"></div>
         <section id="center">
-          <div id="viewport" data-drop-shard="current" aria-label="Shard. Drag to turn it; click an item to select it.">
+          <div id="viewport" data-drop-shard="current" aria-label="Shard. Drag to turn it; click an item to select it and fly to it, click it again to fly back.">
             <div id="viewport-canvas"></div>
             <div id="empty"></div>
+            <div id="viewport-tools" role="toolbar" aria-label="View">
+              <button id="focus-back" type="button" data-icon="zoomOut" title="Back to the whole shard (Esc)" hidden><span>Whole shard</span></button>
+              <button id="sound-btn" type="button" class="icon" data-icon="soundOff" title="Sound off" aria-label="Sound" aria-pressed="false"></button>
+              <div id="render-mode" class="segmented" role="radiogroup" aria-label="Viewport shading">
+                <button type="button" role="radio" data-mode="full" data-icon="lit" title="Rendered: lit, moving, with the lens effects" aria-checked="true" class="on"><span>Rendered</span></button>
+                <button type="button" role="radio" data-mode="flat" data-icon="solid" title="Flat: unlit and still, much lighter on the computer, for quick edits" aria-checked="false"><span>Flat</span></button>
+              </div>
+            </div>
+            <div id="viewport-busy" role="status" aria-live="polite" hidden>
+              <div class="busy-card">
+                <span class="spinner" aria-hidden="true"></span>
+                <div class="busy-text">
+                  <span class="busy-label"></span>
+                  <span class="busy-bar"><i></i></span>
+                </div>
+              </div>
+            </div>
           </div>
           <div id="preview-pane" aria-label="Preview">
             <div id="preview-bar">
@@ -51,7 +68,13 @@
           </div>
         </section>
         <div id="split-right" class="split x" aria-label="Resize inspector"></div>
-        <aside id="inspector" aria-label="Inspector"></aside>
+        <aside id="right">
+          <div id="inspector" aria-label="Inspector"></div>
+          <section id="layers" aria-label="Layers">
+            <div id="split-layers" class="split y" aria-label="Resize layers"></div>
+            <div id="layers-body"></div>
+          </section>
+        </aside>
       </main>
 
       <div id="split-console" class="split y" aria-label="Resize console"></div>

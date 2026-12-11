@@ -26,6 +26,12 @@ export interface RibbonOptions {
 export interface Ribbon extends MeshArrays {
   /** Arc length of the curve. */
   length: number;
+  /**
+   * Per vertex: the direction u increases in (along the curve) and the one v
+   * increases in (across it), so a shader can turn text the readable way up.
+   */
+  along: number[];
+  across: number[];
 }
 
 /** Cumulative arc length along a polyline. */
@@ -57,7 +63,9 @@ export function buildRibbon(points: V3[], o: RibbonOptions, into: MeshArrays = e
   const lengths = arcLengths(points);
   const total = lengths[n - 1] || 1;
   const uLength = o.uLength ?? total;
-  if (n < 2) return { ...into, length: 0 };
+  const along: number[] = [];
+  const across: number[] = [];
+  if (n < 2) return { ...into, length: 0, along, across };
   const base = into.positions.length / 3;
 
   let prevSide: V3 | null = null;
@@ -97,13 +105,15 @@ export function buildRibbon(points: V3[], o: RibbonOptions, into: MeshArrays = e
       into.normals.push(normal[0], normal[1], normal[2]);
       into.uvs.push(lengths[i] / uLength, edge);
       into.extra.push(t, 0);
+      along.push(T[0], T[1], T[2]);
+      across.push(side[0], side[1], side[2]);
     }
   }
   for (let i = 0; i < n - 1; i++) {
     const a = base + i * 2;
     into.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
   }
-  return { ...into, length: total };
+  return { ...into, length: total, along, across };
 }
 
 /** A (p, q) torus knot around the z axis: tube centre radius `major`, tube radius `minor`. */

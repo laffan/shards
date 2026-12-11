@@ -105,7 +105,7 @@ export function addItem(recipe: Recipe, assetId: string, asset: AssetRef, option
     cameraResponse: 0.5,
     effects: { bleed: [], pixelate: 0, tear: 0 },
     params: {},
-    media: asset.kind === 'video' || asset.kind === 'audio' ? { playback: 'scrub', volume: 0.8, start: 0 } : undefined,
+    media: asset.kind === 'video' || asset.kind === 'audio' ? { playback: 'intermittent', volume: 0.8, start: 0, interval: 14, length: 6 } : undefined,
     hidden: false,
   };
   return parseRecipe({

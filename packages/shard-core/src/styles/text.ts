@@ -12,16 +12,17 @@ import {
   PlaneGeometry,
 } from 'three/webgpu';
 import { Fn, abs, float, fract, mx_fractal_noise_float, mx_noise_float, normalLocal, positionLocal, smoothstep, uv, vec2, vec3 } from 'three/tsl';
-import { buildRibbon, torusKnot } from '../geometry/ribbon';
+import { BufferAttribute } from 'three/webgpu';
+import { type Ribbon, buildRibbon, torusKnot } from '../geometry/ribbon';
 import { type V3, emptyArrays, sweepTube, v3 } from '../geometry/tubes';
 import { paginate, textPage, textStrip } from '../media/loader';
 import { type ImageSource, stripSource, textureSource } from '../media/source';
 import { createRng, mixSeed } from '../random';
 import { toBufferGeometry } from '../render/structure';
 import type { TSLNode } from '../render/uniforms';
-import { createSurfaceMaterial, displace, drive, facetNormal } from '../tsl/surface';
+import { createSurfaceMaterial, displace, drive, facetNormal, readableUV } from '../tsl/surface';
 import { styleSpec } from './specs';
-import { type StyleContext, type StyleInstance, type StyleModule, memo, num, orbitRadius, str } from './types';
+import { type StyleContext, type StyleModule, memo, num, orbitRadius, str } from './types';
 
 function textOf(ctx: StyleContext): string {
   if (ctx.media.kind !== 'text') throw new Error('text styles need text');
@@ -39,6 +40,17 @@ function strip(ctx: StyleContext, paper: string | null, font = str(ctx.params.fo
 
 /** Read an image whose u keeps counting past 1 (text written along a path). */
 const wrapped = (image: ImageSource) => (u: TSLNode) => image.sample(vec2(fract(u.x), u.y));
+
+/** Text along a strip, turned to read upright and left to right from wherever it is seen. */
+const legible = (image: ImageSource) => (u: TSLNode) => wrapped(image)(readableUV(u));
+
+/** A ribbon's geometry with the directions `readableUV` needs. */
+function ribbonGeometry(r: Ribbon): BufferGeometry {
+  const g = toBufferGeometry(r);
+  g.setAttribute('along', new BufferAttribute(new Float32Array(r.along), 3));
+  g.setAttribute('across', new BufferAttribute(new Float32Array(r.across), 3));
+  return g;
+}
 
 /** A small seeded wobble, so curves are hand-made rather than mathematical. */
 function wobble(seed: number, amplitude: number) {
@@ -123,7 +135,7 @@ const knot: StyleModule = {
       width: (t) => width * smooth(0, ends, t) * smooth(1, 1 - ends, t),
       uLength: textLength * squeeze,
     });
-    const letters = toBufferGeometry(ribbon);
+    const letters = ribbonGeometry(ribbon);
 
     // The thread the letters hang on, along their baseline.
     const threadPoints: V3[] = [];
@@ -137,15 +149,18 @@ const knot: StyleModule = {
     const thread = toBufferGeometry(threadArrays);
 
     const ink = new Color(str(ctx.params.ink, '#f3e6cf'));
-    const glow = num(ctx.params.glow, 0.35);
+    const glow = num(ctx.params.glow, 0.15);
     const lettersMaterial = createSurfaceMaterial({
       shared,
       iu,
-      sample: wrapped(image),
+      sample: legible(image),
+      warp: 0.35,
+      uvAspect: s.aspect * squeeze,
       back: 'same',
       glow,
-      backlight: 0.25,
-      roughness: 0.55,
+      backlight: 0.12,
+      // Matt, so the core's lights do not glint off the letters.
+      roughness: 0.8,
       vertexAmplitude: R * 0.3,
       vertexMode: 'wander',
       alphaCut: 0.04,
@@ -175,15 +190,18 @@ const smooth = (edge0: number, edge1: number, x: number) => {
 // ── Ribbon ─────────────────────────────────────────────────────────────────
 
 /** Ragged, crinkled paper along a strip whose v runs 0..1 across it. */
-function paperStrip(ctx: StyleContext, image: ImageSource, geometry: BufferGeometry, width: number, crinkle: number) {
+/** A paper tape printed with a strip of text; `aspect` is the strip's (see warpUV). */
+function paperStrip(ctx: StyleContext, image: ImageSource, geometry: BufferGeometry, width: number, crinkle: number, aspect: number) {
   const { shared, iu, R } = ctx;
   const dist = ctx.item.distortion;
   const material = createSurfaceMaterial({
     shared,
     iu,
-    sample: wrapped(image),
+    sample: legible(image),
+    warp: 0.35,
+    uvAspect: aspect,
     paper: str(ctx.params.paper, '#e9e0cf'),
-    backlight: 0.4,
+    backlight: 0.25,
     roughness: 0.78,
     vertexAmplitude: R * 0.2,
     vertexMode: 'wander',
@@ -241,14 +259,19 @@ const ribbon: StyleModule = {
       twist: (t) => t * twists * Math.PI * 2,
       uLength: width * s.aspect,
     });
-    const geometry = toBufferGeometry(arrays);
-    const material = paperStrip(ctx, image, geometry, width, 0.05 + dist * 0.12);
+    const geometry = ribbonGeometry(arrays);
+    const material = paperStrip(ctx, image, geometry, width, 0.05 + dist * 0.12, s.aspect);
     return { object: group(new Mesh(geometry, material)), dispose: disposeAll(geometry, material) };
   },
 };
 
 // ── Ticker tape ───────────────────────────────────────────────────────────
 
+/**
+ * A tape coiling round the core and out from it, its printed face turned
+ * outward (so it reads from outside the coil, like a label on a can). Coils
+ * are spaced at least a tape width apart so the lines do not hide each other.
+ */
 const ticker: StyleModule = {
   spec: styleSpec('text.ticker')!,
   rebuildOnDistortion: true,
@@ -259,39 +282,39 @@ const ticker: StyleModule = {
   create(ctx, image) {
     const { R } = ctx;
     const s = strip(ctx, str(ctx.params.paper, '#efe9d8'), 'mono');
-    const width = num(ctx.params.width, 0.3) * R * ctx.item.placement.scale;
+    const width = num(ctx.params.width, 0.45) * R * ctx.item.placement.scale;
     const turns = num(ctx.params.turns, 2.2);
-    const rise = num(ctx.params.rise, 0.7) * R;
+    const pitch = width * (1.15 + num(ctx.params.rise, 0.7));
     const dist = ctx.item.distortion;
     const rng = createRng(mixSeed(ctx.seed, 'ticker'));
-    const inner = R * 1.25;
-    const outer = Math.max(inner + width * 2, orbitRadius(ctx) * 1.2);
+    const inner = R * 1.6;
+    const outer = Math.max(inner + width * 2, orbitRadius(ctx) * 1.1);
     // Kinks: a few places where the tape folds sharply.
-    const kinks = Array.from({ length: 2 + Math.round(dist * 5) }, () => ({ at: rng.range(0.2, 0.95), dir: rng.onSphere(), size: rng.range(0.3, 1) }));
-    const unspool = wobble(mixSeed(ctx.seed, 'unspool'), R * 0.8 * dist);
+    const kinks = Array.from({ length: 1 + Math.round(dist * 4) }, () => ({ at: rng.range(0.2, 0.95), dir: rng.onSphere(), size: rng.range(0.3, 1) }));
+    const unspool = wobble(mixSeed(ctx.seed, 'unspool'), R * 0.6 * dist);
     const n = Math.ceil(turns * 260);
     const points: V3[] = [];
     for (let i = 0; i <= n; i++) {
       const t = i / n;
       const a = t * turns * Math.PI * 2;
-      const r = inner + (outer - inner) * t;
-      let p: V3 = [Math.cos(a) * r, Math.sin(a) * r, (t - 0.5) * turns * rise];
+      const r = inner + (outer - inner) * Math.sqrt(t);
+      let p: V3 = [Math.cos(a) * r, Math.sin(a) * r, (t - 0.5) * turns * pitch];
       // The free end unspools: the further out, the looser.
       p = v3.add(p, v3.scale(unspool(a), t * t));
       for (const k of kinks) {
         const w = Math.exp(-(((t - k.at) / 0.012) ** 2));
-        p = v3.add(p, v3.scale(k.dir, w * k.size * R * 0.35 * dist));
+        p = v3.add(p, v3.scale(k.dir, w * k.size * R * 0.3 * dist));
       }
       points.push(p);
     }
     const arrays = buildRibbon(points, {
-      facing: 'axis',
+      facing: 'radial',
       width: () => width,
-      twist: (t) => Math.sin(t * 9) * dist * 0.9,
+      twist: (t) => Math.sin(t * 9) * dist * 0.35,
       uLength: width * s.aspect,
     });
-    const geometry = toBufferGeometry(arrays);
-    const material = paperStrip(ctx, image, geometry, width, 0.03 + dist * 0.05);
+    const geometry = ribbonGeometry(arrays);
+    const material = paperStrip(ctx, image, geometry, width, 0.02 + dist * 0.04, s.aspect);
     return { object: group(new Mesh(geometry, material)), dispose: disposeAll(geometry, material) };
   },
 };
@@ -319,9 +342,9 @@ const pages: StyleModule = {
     const { R, shared, iu } = ctx;
     const count = Math.round(num(ctx.params.pages, 6));
     const chunks = paginate(textOf(ctx), count);
-    const height = num(ctx.params.size, 1.2) * R * ctx.item.placement.scale;
+    const height = num(ctx.params.size, 2.2) * R * ctx.item.placement.scale;
     const width = height * PAGE_ASPECT;
-    const spread = num(ctx.params.spread, 0.55);
+    const spread = num(ctx.params.spread, 0.4);
     const rng = createRng(mixSeed(ctx.seed, 'pages'));
     const g = new Group();
     const disposables: { dispose(): void }[] = [];
@@ -347,8 +370,9 @@ const pages: StyleModule = {
         shared,
         iu,
         sample: own.sample,
+        warp: 0.3,
         paper: str(ctx.params.paper, '#ebe3d2'),
-        backlight: 0.55,
+        backlight: 0.4,
         roughness: 0.82,
         vertexAmplitude: R * 0.08,
         mask: (u) => {
@@ -368,17 +392,19 @@ const pages: StyleModule = {
         const p = displace(shared, iu, R * 0.08).toVar();
         // Crumpled: ridged noise; curled: a bend across the page.
         const ridge = abs(mx_noise_float(vec3(uv().mul(vec2(3.2, 4.1)), iu.seed.add(pageSeed)).add(d.mul(0.4)))).sub(0.35);
-        p.z.addAssign(ridge.mul(iu.distortion).mul(height * 0.12));
+        p.z.addAssign(ridge.mul(iu.distortion).mul(height * 0.08));
         const x = positionLocal.x.div(width);
-        p.z.addAssign(x.mul(x).mul(curl * height * 0.35));
+        p.z.addAssign(x.mul(x).mul(curl * height * 0.18));
         return p;
       })();
       material.normalNode = facetNormal();
       const mesh = new Mesh(geometry, material);
-      const angle = rng.range(0, Math.PI * 2);
-      const reach = (0.25 + spread * 1.6) * R * Math.sqrt(rng.next() + (i === 0 ? 0 : 0.15));
-      mesh.position.set(Math.cos(angle) * reach * 1.4, Math.sin(angle) * reach, rng.range(-0.5, 0.5) * spread * R + i * R * 0.01);
-      mesh.rotation.set(rng.range(-0.5, 0.5) * spread, rng.range(-0.6, 0.6) * spread, rng.range(-0.7, 0.7));
+      // Laid out like leaves dropped in a loose spiral: overlapping at the
+      // edges, each face turned only a little, so every page can be read.
+      const angle = i * 2.39996 + rng.range(-0.3, 0.3);
+      const reach = Math.sqrt(i) * height * (0.35 + spread * 0.5);
+      mesh.position.set(Math.cos(angle) * reach * 1.15, Math.sin(angle) * reach * 0.8, rng.range(-0.5, 0.5) * spread * R + i * R * 0.03);
+      mesh.rotation.set(rng.range(-0.35, 0.35) * spread, rng.range(-0.45, 0.45) * spread, rng.range(-0.3, 0.3) * (0.4 + spread));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       g.add(mesh);

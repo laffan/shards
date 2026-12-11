@@ -1,4 +1,4 @@
-import type { Object3D } from 'three/webgpu';
+import type { Object3D, Texture } from 'three/webgpu';
 import type { LoadedMedia } from '../media/loader';
 import type { ImageSource } from '../media/source';
 import type { Rng } from '../random';
@@ -20,8 +20,13 @@ export interface StyleContext {
   media: LoadedMedia;
   /** Core radius in world units: the shard's unit of length. */
   R: number;
-  /** 0..1, advanced by the view only for `loop` playback. */
+  /**
+   * 0..1 through the clip: where real playback is (a passage of intermittent
+   * playback, or loop playback). The view advances it.
+   */
   loopTime: TSLNode;
+  /** The item's own playing video, for video items that play (not `scrub`). */
+  player: { texture: Texture } | null;
   /** Per-build memo shared by `source` and `create` (e.g. a text strip both need). */
   cache: Map<string, unknown>;
   /** Register something the view disposes when the item is rebuilt or removed. */
@@ -36,7 +41,7 @@ export function memo<T>(ctx: StyleContext, key: string, make: () => T): T {
 
 export interface StyleInstance {
   object: Object3D;
-  /** Return true if the style needs another frame (for `loop` playback). */
+  /** Return true if the style needs another frame (for its own animation). */
   update?(dt: number): boolean;
   dispose(): void;
 }

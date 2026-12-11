@@ -11,7 +11,7 @@
  *
  * Every border is draggable. The projects list is an overlay on the left.
  */
-import { type Recipe, ShardView, removeItem } from '@shards/core';
+import { type BusyState, type Recipe, type RenderMode, ShardView, removeItem } from '@shards/core';
 import { applyOperations, assistRequest, parseAssistReply } from '@shards/intake';
 import type { Backend, LogEvent, Project, RepoStatus, Settings } from './backend/types';
 import { Session } from './session';
@@ -23,9 +23,13 @@ import { splitter } from './ui/layout';
 import { renderProjects } from './ui/projects';
 import { openSettings } from './ui/settings';
 import { icon } from './ui/icons';
+import { renderLayers } from './ui/layers';
 import { renderLibrary, renderShards } from './ui/sidebar';
 
 const LAST_PROJECT = 'shards.lastProject';
+const RENDER_MODE = 'shards.renderMode';
+const SOUND = 'shards.sound';
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const lastShardKey = (projectId: string) => `shards.lastShard.${projectId}`;
 
 export class App {
@@ -45,6 +49,15 @@ export class App {
   private previewObserver: ResizeObserver | null = null;
   private detachSession: (() => void) | null = null;
   private lastReply: { shard: string; text: string; error: boolean } | null = null;
+  /** Items hidden in the editor only, by shard; forgotten when the project closes. */
+  private tempHidden = new Map<string, Set<string>>();
+  private focused: string | null = null;
+  private renderMode: RenderMode = localStorage.getItem(RENDER_MODE) === 'flat' ? 'flat' : 'full';
+  private soundOn = localStorage.getItem(SOUND) === 'on';
+  /** Work the app itself is doing (the view reports its own). */
+  private appBusy: BusyState | null = null;
+  private viewBusy: BusyState | null = null;
+  private busyTimer = 0;
 
   constructor(private readonly backend: Backend) {}
 
@@ -55,6 +68,7 @@ export class App {
     this.backend.onLog((e) => this.onLog(e));
     this.layout();
     this.bindTopbar();
+    this.bindViewportTools();
     this.bindKeys();
     this.backend.onDropPaths((paths, at) => void this.dropPaths(paths, at));
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyAppearance());
@@ -105,6 +119,7 @@ export class App {
     splitter({ el: $('#split-right'), variable: '--right-w', target: ws, axis: 'x', sign: -1, min: 220, max: () => window.innerWidth * 0.5, initial: 320, onChange: after });
     splitter({ el: $('#split-shards'), variable: '--shards-h', target: $('#left'), axis: 'y', sign: 1, min: 80, max: () => $('#left').clientHeight - 120, initial: 200 });
     splitter({ el: $('#split-console'), variable: '--console-h', target: app, axis: 'y', sign: -1, min: 90, max: () => window.innerHeight * 0.7, initial: 220, onChange: after });
+    splitter({ el: $('#split-layers'), variable: '--layers-h', target: $('#right'), axis: 'y', sign: -1, min: 76, max: () => $('#right').clientHeight - 140, initial: 220 });
     $('#console-toggle').onclick = () => this.toggleConsole();
     $('#scrim').onclick = () => this.toggleProjects(false);
   }
@@ -190,6 +205,7 @@ export class App {
 
   private closeProject(): void {
     this.detachSession?.();
+    this.tempHidden.clear();
     this.session = null;
     this.shardId = null;
     this.selected = null;
@@ -212,6 +228,7 @@ export class App {
       return;
     }
     localStorage.setItem(LAST_PROJECT, id);
+    this.tempHidden.clear();
     this.detachSession = this.session.on(() => this.onSessionChange());
     const s = this.session;
     const last = localStorage.getItem(lastShardKey(id));
@@ -226,6 +243,7 @@ export class App {
   private onSessionChange(): void {
     this.renderSidebar();
     this.renderInspector();
+    this.renderLayers();
     this.renderTopbar();
     this.scheduleStatus();
   }
@@ -250,6 +268,7 @@ export class App {
     if (this.view) return this.view;
     this.viewReady ??= (async () => {
       const container = $('#viewport-canvas');
+      this.setAppBusy({ label: 'Starting the renderer', done: 0, total: 0 });
       const view = await ShardView.create({
         container,
         media: {
@@ -259,9 +278,23 @@ export class App {
           },
         },
       });
+      this.setAppBusy(null);
       view.on('pick', ({ id }) => this.select(id));
+      view.on('focus', ({ id }) => {
+        this.focused = id;
+        $('#focus-back').hidden = !id;
+        this.renderLayers();
+      });
+      view.on('busy', (state) => {
+        this.viewBusy = state;
+        this.showBusy();
+      });
       view.on('itemError', ({ id, error }) => this.log('warn', `Item ${id} could not be shown: ${message(error)}`));
+      view.audio.setMuted(!this.soundOn);
+      if (this.renderMode !== 'full') await view.setRenderMode(this.renderMode);
       document.documentElement.dataset.renderer = view.backend;
+      // For tests and poking at from the developer tools.
+      (window as unknown as { shardView?: ShardView }).shardView = view;
       $('#renderer').textContent = view.backend === 'webgpu' ? 'WebGPU' : 'WebGL 2';
       this.view = view;
       return view;
@@ -272,6 +305,7 @@ export class App {
   private async show(recipe: Recipe): Promise<void> {
     try {
       const view = await this.ensureView();
+      view.setTemporarilyHidden(this.hiddenFor(this.shardId));
       await view.setRecipe(recipe);
       view.setSelected(this.selected);
     } catch (e) {
@@ -305,9 +339,112 @@ export class App {
   }
 
   private select(id: string | null): void {
+    if (id === this.selected) return;
     this.selected = id;
     this.view?.setSelected(id);
     this.renderInspector();
+    this.renderLayers();
+  }
+
+  private hiddenFor(shardId: string | null): Set<string> {
+    if (!shardId) return new Set();
+    let set = this.tempHidden.get(shardId);
+    if (!set) this.tempHidden.set(shardId, (set = new Set()));
+    return set;
+  }
+
+  private toggleHidden(id: string): void {
+    const set = this.hiddenFor(this.shardId);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    this.view?.setTemporarilyHidden(set);
+    this.renderLayers();
+  }
+
+  private rename(id: string, label: string): void {
+    const r = this.recipe();
+    if (!r) return;
+    this.commit({ ...r, items: r.items.map((i) => (i.id === id ? { ...i, label: label || undefined } : i)) });
+  }
+
+  // ── viewport tools and progress ──────────────────────────────────────────
+
+  private bindViewportTools(): void {
+    const mode = $('#render-mode');
+    const showMode = () => {
+      for (const b of mode.querySelectorAll<HTMLButtonElement>('button')) {
+        const on = b.dataset.mode === this.renderMode;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      }
+    };
+    showMode();
+    for (const b of mode.querySelectorAll<HTMLButtonElement>('button')) b.onclick = () => void this.setRenderMode(b.dataset.mode as RenderMode);
+    const sound = $('#sound-btn');
+    const showSound = () => {
+      sound.replaceChildren(icon(this.soundOn ? 'sound' : 'soundOff'));
+      sound.title = this.soundOn ? 'Sound on' : 'Sound off';
+      sound.setAttribute('aria-pressed', String(this.soundOn));
+    };
+    showSound();
+    sound.onclick = async () => {
+      this.soundOn = !this.soundOn;
+      localStorage.setItem(SOUND, this.soundOn ? 'on' : 'off');
+      showSound();
+      const view = this.view;
+      if (!view) return;
+      await view.audio.enable();
+      view.audio.setMuted(!this.soundOn);
+    };
+    $('#focus-back').onclick = () => this.view?.unfocus();
+    // Any press in the viewport may start audio (browsers need a gesture).
+    $('#viewport').addEventListener('pointerdown', () => {
+      if (this.soundOn) void this.view?.audio.enable();
+    });
+  }
+
+  private async setRenderMode(mode: RenderMode): Promise<void> {
+    if (mode === this.renderMode) return;
+    this.renderMode = mode;
+    localStorage.setItem(RENDER_MODE, mode);
+    for (const b of $('#render-mode').querySelectorAll<HTMLButtonElement>('button')) {
+      const on = b.dataset.mode === mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', String(on));
+    }
+    try {
+      await this.view?.setRenderMode(mode);
+    } catch (e) {
+      this.log('error', `The view could not be switched: ${message(e)}`);
+    }
+  }
+
+  private setAppBusy(state: BusyState | null): void {
+    this.appBusy = state;
+    this.showBusy();
+  }
+
+  /**
+   * The progress card over the viewport. Work the app starts shows at once;
+   * the view's own work shows after a moment, so quick edits do not flicker.
+   */
+  private showBusy(): void {
+    const state = this.viewBusy ?? this.appBusy;
+    const el = $('#viewport-busy');
+    clearTimeout(this.busyTimer);
+    if (!state) {
+      el.hidden = true;
+      return;
+    }
+    const paint = () => {
+      el.hidden = false;
+      $('.busy-label', el).textContent = `${state.label}…`;
+      const known = state.total > 0;
+      el.classList.toggle('indeterminate', !known);
+      el.style.setProperty('--progress', known ? `${Math.round((Math.min(state.done, state.total) / state.total) * 100)}%` : '0%');
+    };
+    if (!el.hidden || this.appBusy) paint();
+    else this.busyTimer = window.setTimeout(paint, 180);
   }
 
   private async createShard(): Promise<void> {
@@ -330,16 +467,28 @@ export class App {
     }
   }
 
-  private addToShard(shardId: string, hashes: string[]): void {
-    if (!this.session) return;
+  private async addToShard(shardId: string, hashes: string[]): Promise<void> {
+    const s = this.session;
+    if (!s) return;
+    const names = s.library.filter((f) => hashes.includes(f.hash)).map((f) => f.name);
+    // Say what is happening before the work starts, and let it reach the screen.
+    this.setAppBusy({ label: `Adding ${names.length === 1 ? names[0] : `${names.length} files`}`, done: 0, total: 0 });
+    await nextFrame();
+    await nextFrame();
     try {
-      const recipe = this.session.addToShard(shardId, hashes);
-      if (shardId !== this.shardId) void this.openShard(shardId);
-      else void this.show(recipe);
+      const recipe = s.addToShard(shardId, hashes);
       const added = recipe.items[recipe.items.length - 1];
-      if (added) this.select(added.id);
+      if (shardId !== this.shardId) {
+        await this.openShard(shardId);
+        if (added) this.select(added.id);
+      } else {
+        if (added) this.select(added.id);
+        await this.show(recipe);
+      }
     } catch (e) {
       this.log('error', message(e));
+    } finally {
+      this.setAppBusy(null);
     }
   }
 
@@ -364,7 +513,7 @@ export class App {
     // Dropped straight onto the shard: put them in it too.
     const over = (document.elementFromPoint(at.x, at.y) as HTMLElement | null)?.closest<HTMLElement>('[data-drop-shard]');
     const shard = over?.dataset.dropShard === 'current' ? this.shardId : over?.dataset.dropShard;
-    if (shard) this.addToShard(shard, entries.map((e) => e.hash));
+    if (shard) await this.addToShard(shard, entries.map((e) => e.hash));
   }
 
   private async pickFiles(): Promise<void> {
@@ -608,6 +757,7 @@ export class App {
         this.toggleConsole();
       } else if (!typing && e.key === 'Escape') {
         if (document.body.classList.contains('projects-open')) this.toggleProjects(false);
+        else if (this.view?.focused) this.view.unfocus();
         else this.select(null);
       } else if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && this.selected) {
         e.preventDefault();
@@ -639,6 +789,7 @@ export class App {
     this.renderTopbar();
     this.renderSidebar();
     this.renderInspector();
+    this.renderLayers();
     const hasProject = !!this.session;
     const hasShard = !!this.recipe();
     document.body.classList.toggle('no-project', !hasProject);
@@ -688,7 +839,7 @@ export class App {
       openShard: (id: string) => void this.openShard(id),
       createShard: () => void this.createShard(),
       deleteShard: (id: string) => void this.deleteShard(id),
-      addToShard: (shard: string, hashes: string[]) => this.addToShard(shard, hashes),
+      addToShard: (shard: string, hashes: string[]) => void this.addToShard(shard, hashes),
       pickFiles: () => void this.pickFiles(),
       importDropped: (files: File[]) => void s.importFiles(files),
       removeFile: (hash: string) => void this.guard(s.removeFromLibrary(hash)),
@@ -696,6 +847,23 @@ export class App {
     };
     renderShards($('#shards'), ctx);
     renderLibrary($('#library'), ctx);
+  }
+
+  private renderLayers(): void {
+    const recipe = this.session ? this.recipe() : null;
+    renderLayers($('#layers-body'), {
+      recipe,
+      selected: this.selected,
+      hidden: this.hiddenFor(this.shardId),
+      focused: this.focused,
+      select: (id) => this.select(id),
+      rename: (id, label) => this.rename(id, label),
+      toggleHidden: (id) => this.toggleHidden(id),
+      focus: (id) => {
+        this.select(id);
+        this.view?.focusItem(id);
+      },
+    });
   }
 
   private renderInspector(): void {
