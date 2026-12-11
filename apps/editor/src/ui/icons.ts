@@ -28,6 +28,7 @@ export const ICONS = {
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   arrowLeft: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
   arrowUp: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  arrowRight: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   reload: svg('<path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>'),
   external: svg('<path d="M13.5 5.5H18.5V10.5M18.5 5.5L11 13M16.5 13.5v4a1.5 1.5 0 01-1.5 1.5H7a1.5 1.5 0 01-1.5-1.5V9.5A1.5 1.5 0 017 8h4"/>'),
   layout: svg('<path d="M5 18.5l3.5-6 3 3.5 2.5-4.5 5 7"/><circle cx="8" cy="7.5" r="2"/>'),

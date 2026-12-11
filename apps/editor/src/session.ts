@@ -13,6 +13,7 @@ import {
   addItem,
   freshSeed,
   newRecipe,
+  removeItem,
   parseIndex,
   parseRecipe,
   recipePath,
@@ -33,6 +34,13 @@ import type { Backend, LibraryEntry, Project } from './backend/types';
 import { intakeHost } from './intake-host';
 
 export type Listener = () => void;
+
+/** A shard that shows a library file, and how many of its items do. */
+export interface ShardUse {
+  id: string;
+  title: string;
+  count: number;
+}
 
 const UNDO_LIMIT = 200;
 
@@ -299,14 +307,64 @@ export class Session {
     if (settings.ai.autoAnalyze && entries.length) void this.analyze(entries.map((e) => e.hash));
   }
 
-  async removeFromLibrary(hash: string): Promise<void> {
-    const used = [...this.recipes.values()].some((r) => Object.values(r.assets).some((a) => a.hash === hash));
-    if (used) throw new Error('This file is in a shard. Remove it from every shard first.');
+  /** The asset keys in a recipe that point at a library file (by hash, or by path for assets saved without one). */
+  private assetKeysFor(shardId: string, recipe: Recipe, hash: string): Set<string> {
+    const file = this.library.find((f) => f.hash === hash);
+    const keys = new Set<string>();
+    for (const [key, a] of Object.entries(recipe.assets)) {
+      if (a.hash === hash || (!a.hash && file && a.path && this.projectPathOf(shardId, a.path) === file.path)) keys.add(key);
+    }
+    return keys;
+  }
+
+  /** The shards a library file is in, in the index's order. */
+  shardsUsing(hash: string): ShardUse[] {
+    const out: ShardUse[] = [];
+    for (const entry of this.index.shards) {
+      const recipe = this.recipes.get(entry.id);
+      if (!recipe) continue;
+      const keys = this.assetKeysFor(entry.id, recipe, hash);
+      const count = recipe.items.filter((i) => keys.has(i.asset)).length;
+      if (count) out.push({ id: entry.id, title: recipe.title || entry.title || entry.id, count });
+    }
+    return out;
+  }
+
+  /** A recipe without the items that show a library file. */
+  private without(shardId: string, recipe: Recipe, hash: string): Recipe {
+    const keys = this.assetKeysFor(shardId, recipe, hash);
+    if (!keys.size) return recipe;
+    let next = recipe;
+    for (const item of recipe.items) if (keys.has(item.asset)) next = removeItem(next, item.id);
+    return next;
+  }
+
+  /**
+   * Remove a file from the library, taking it out of every shard first: each
+   * item that shows it goes, and the shards are saved before the file is
+   * deleted. Their undo history loses it too, since undo cannot bring the
+   * file back. Answers the shards that changed.
+   */
+  async removeFromLibrary(hash: string): Promise<string[]> {
+    const changed: string[] = [];
+    for (const { id } of this.shardsUsing(hash)) {
+      const recipe = this.recipes.get(id)!;
+      this.recipes.set(id, this.without(id, recipe, hash));
+      for (const stacks of [this.undo, this.redo]) {
+        const stack = stacks.get(id);
+        if (stack) stacks.set(id, stack.map((r) => this.without(id, r, hash)));
+      }
+      clearTimeout(this.saveTimers.get(id));
+      this.saveTimers.delete(id);
+      await this.writeRecipe(id);
+      changed.push(id);
+    }
     await this.backend.libraryRemove(this.project.id, hash);
     await this.backend.remove(this.project.id, analysisPath(hash)).catch(() => {});
     this.library = this.library.filter((f) => f.hash !== hash);
     this.analyses.delete(hash);
     this.changed();
+    return changed;
   }
 
   /** Analyse library files (all AI steps their settings allow), then rebuild the graph. */

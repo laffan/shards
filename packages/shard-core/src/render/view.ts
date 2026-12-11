@@ -195,6 +195,8 @@ export class ShardView {
   private last = performance.now();
   private lastDrawn = 0;
   private frameHandle = 0;
+  /** The viewpoint of the last frame drawn. */
+  private drawnPose: CameraPose | null = null;
   private resizeObserver: ResizeObserver;
   private listeners: { [K in keyof ShardViewEvents]?: Set<Listener<K>> } = {};
   private generation = 0;
@@ -852,6 +854,52 @@ export class ShardView {
     return side.multiplyScalar(Math.max(R * 1.6, bounds.radius * 0.8));
   }
 
+  /**
+   * Turn the shard, without coming closer, so an item can be seen: when it
+   * is off screen or behind the core, the camera swings round to its side.
+   * If the camera is on another item, it goes back to the whole shard.
+   * Answers whether the camera moves.
+   */
+  reveal(id: string): boolean {
+    const entry = this.entries.get(id);
+    const recipe = this.recipe;
+    if (!entry?.instance || !recipe || !entry.root.visible || this.focusedId === id) return false;
+    const R = recipe.core.radius;
+    const centre =
+      entry.module.spec.anchor === 'core'
+        ? sphere(entry.item.placement.azimuth, entry.item.placement.elevation).multiplyScalar((entry.item.placement.radius + 0.6) * R)
+        : new Box3().setFromObject(entry.instance.object).getBoundingSphere(new Sphere()).center;
+    if (!this.focusedId && !this.flight && this.inSight(centre, R)) return false;
+    const pose = this.controls.pose;
+    const eye = this.focusedId || this.flight ? sphere(pose.azimuth, pose.elevation) : this.camera.position.clone().normalize();
+    // Face the item, leaning a little toward where the camera is so the turn
+    // is no longer than it needs to be and the core does not sit behind it.
+    const dir = centre.lengthSq() > 1e-6 ? centre.clone().normalize() : eye.clone();
+    if (dir.dot(eye) > -0.9) dir.lerp(eye, 0.2).normalize();
+    const azimuth = pose.azimuth + wrapPi(Math.atan2(dir.x, dir.z) - pose.azimuth);
+    const elevation = Math.max(-1.2, Math.min(1.2, Math.asin(Math.max(-1, Math.min(1, dir.y)))));
+    const distance = this.focusedId ? (this.home?.distance ?? recipe.camera.distance.initial) : pose.distance;
+    this.flight = { id: null, from: { target: this.target.clone(), pose: { ...pose } }, to: { target: new Vector3(), pose: { azimuth, elevation, distance } }, t: 0 };
+    if (this.focusedId) {
+      this.focusedId = null;
+      this.emit('focus', { id: null });
+    }
+    this.requestRender();
+    return true;
+  }
+
+  /** Whether a point is well inside the frame and not hidden behind the core. */
+  private inSight(point: Vector3, R: number): boolean {
+    this.camera.updateMatrixWorld();
+    const ndc = point.clone().project(this.camera);
+    if (ndc.z > 1 || Math.abs(ndc.x) > 0.8 || Math.abs(ndc.y) > 0.8) return false;
+    // Does the line from the eye to the point pass through the core?
+    const eye = this.camera.position;
+    const seg = point.clone().sub(eye);
+    const t = Math.max(0, Math.min(1, -eye.dot(seg) / Math.max(1e-9, seg.lengthSq())));
+    return eye.clone().addScaledVector(seg, t).length() > R * 1.25;
+  }
+
   /** Fly back to the whole shard, to where the camera was before. */
   unfocus(): void {
     if (!this.focusedId && !this.flight) return;
@@ -1119,7 +1167,9 @@ export class ShardView {
     for (const e of this.entries.values()) pans.set(e.id, e.root.getWorldPosition(new Vector3()).sub(eye).normalize().dot(right));
     this.audio.update(dt, state.phase, this.shared.sensitivity.value as number, state.angularSpeed, pans);
 
-    const urgent = moved || flying || this.dirty || this.shared.settling;
+    // Any change of viewpoint is drawn at once, whatever else is going on.
+    const posed = !this.drawnPose || pose.azimuth !== this.drawnPose.azimuth || pose.elevation !== this.drawnPose.elevation || pose.distance !== this.drawnPose.distance;
+    const urgent = moved || posed || flying || this.dirty || this.shared.settling;
     if (!urgent) {
       if (!ambient) return;
       // The shard's own motion is slow: half the frame rate is plenty, and less will do.
@@ -1129,6 +1179,7 @@ export class ShardView {
     const shadow = this.structure.light.shadow;
     if (urgent || this.ambientFrames++ % 3 === 0) shadow.needsUpdate = true;
     this.dirty = false;
+    this.drawnPose = pose;
     this.lastDrawn = now;
     this.drewLast = true;
     const t0 = performance.now();

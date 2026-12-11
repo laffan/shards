@@ -31,6 +31,8 @@ export class OrbitControls {
   private pinch = 0;
   private dragged = 0;
   private lastMove = 0;
+  /** A drag turned the view since the last update. */
+  private turned = false;
   private readonly cleanup: (() => void)[] = [];
 
   constructor(private readonly element: HTMLElement) {
@@ -64,7 +66,8 @@ export class OrbitControls {
 
   /** Advance inertia and zoom easing. Returns whether the pose changed. */
   update(dt: number): boolean {
-    let changed = false;
+    let changed = this.turned;
+    this.turned = false;
     if (this.pointers.size === 0) {
       const decay = Math.exp(-dt / (0.02 + this.limits.inertia * 0.45));
       if (Math.abs(this.velocity.az) + Math.abs(this.velocity.el) > 1e-4) {
@@ -125,6 +128,7 @@ export class OrbitControls {
     if (this.pointers.size === 1) {
       const s = this.speed * (e.pointerType === 'touch' ? 1.3 : 1);
       this.turn(dx * s, dy * s);
+      if (dx || dy) this.turned = true;
       // Velocity for inertia, smoothed over recent moves.
       this.velocity.az = this.velocity.az * 0.6 + ((dx * s) / dt) * 0.4;
       this.velocity.el = this.velocity.el * 0.6 + ((dy * s) / dt) * 0.4;

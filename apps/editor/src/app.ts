@@ -24,6 +24,7 @@ import { renderProjects } from './ui/projects';
 import { openSettings } from './ui/settings';
 import { icon } from './ui/icons';
 import { renderLayers } from './ui/layers';
+import { openViewer } from './ui/viewer';
 import { renderLibrary, renderShards } from './ui/sidebar';
 
 const LAST_PROJECT = 'shards.lastProject';
@@ -528,6 +529,33 @@ export class App {
     if (paths?.length) await this.guard(this.session.importPaths(paths));
   }
 
+  /** Remove a file from the library and from every shard that shows it, after asking. */
+  private async removeFile(hash: string): Promise<void> {
+    const s = this.session;
+    const file = s?.library.find((f) => f.hash === hash);
+    if (!s || !file) return;
+    const uses = s.shardsUsing(hash);
+    const names = uses.map((u) => `“${u.title}”${u.count > 1 ? ` (${u.count} items)` : ''}`);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    const text = uses.length
+      ? `Remove “${file.name}” from the library? It is in ${list}, and will be taken out of ${uses.length === 1 ? 'that shard' : 'those shards'} too. This cannot be undone, though committed versions keep it.`
+      : `Remove “${file.name}” from the library?`;
+    if (!(await this.backend.confirm(text, 'Remove from library'))) return;
+    const changed = await this.guard(s.removeFromLibrary(hash));
+    if (!changed) return;
+    if (uses.length) this.log('info', `Removed ${file.name} from ${uses.length} shard${uses.length === 1 ? '' : 's'} and the library`);
+    if (this.shardId && changed.includes(this.shardId)) {
+      const r = this.recipe();
+      if (r) {
+        if (this.selected && !r.items.some((i) => i.id === this.selected)) this.selected = null;
+        if (this.focused && !r.items.some((i) => i.id === this.focused)) this.view?.unfocus();
+        this.renderInspector();
+        this.renderLayers();
+        void this.show(r);
+      }
+    }
+  }
+
   private async analyze(hash: string): Promise<void> {
     if (!this.session) return;
     const f = this.session.library.find((x) => x.hash === hash);
@@ -842,8 +870,17 @@ export class App {
       addToShard: (shard: string, hashes: string[]) => void this.addToShard(shard, hashes),
       pickFiles: () => void this.pickFiles(),
       importDropped: (files: File[]) => void s.importFiles(files),
-      removeFile: (hash: string) => void this.guard(s.removeFromLibrary(hash)),
+      removeFile: (hash: string) => void this.removeFile(hash),
       analyze: (hash: string) => void this.analyze(hash),
+      viewFile: (hash: string) =>
+        openViewer(hash, {
+          session: s,
+          shardId: this.shardId,
+          openShard: (id) => void this.openShard(id),
+          addToShard: (shard, hashes) => void this.addToShard(shard, hashes),
+          analyze: (h) => void this.analyze(h),
+          removeFile: (h) => void this.removeFile(h),
+        }),
     };
     renderShards($('#shards'), ctx);
     renderLibrary($('#library'), ctx);
@@ -856,7 +893,11 @@ export class App {
       selected: this.selected,
       hidden: this.hiddenFor(this.shardId),
       focused: this.focused,
-      select: (id) => this.select(id),
+      select: (id) => {
+        this.select(id);
+        // Turn the shard so the item can be seen (it stays as far away).
+        this.view?.reveal(id);
+      },
       rename: (id, label) => this.rename(id, label),
       toggleHidden: (id) => this.toggleHidden(id),
       focus: (id) => {

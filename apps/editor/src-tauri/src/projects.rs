@@ -483,8 +483,8 @@ pub fn import_bytes(id: &str, name: &str, bytes: &[u8]) -> Result<LibraryEntry, 
     Ok(entry)
 }
 
-/// Remove a file from the library, with its analysis. The caller checks first
-/// that no shard uses it.
+/// Remove a file from the library, with its analysis. The caller takes it out
+/// of every shard (and saves them) first.
 pub fn library_remove(id: &str, hash: &str) -> Result<(), String> {
     let root = root(id)?;
     let mut index = read_library(&root)?;

@@ -86,6 +86,13 @@ cd apps/editor/src-tauri && SHARDS_SECRETS=memory cargo test
    Each project is a git repository that is also a publishable site.
 2. Drag files onto the library (bottom left), or press + there. Files are
    analysed as they arrive if a model and key are set in Settings → AI.
+   - Click a file to open it in the viewer: the picture, a player, the
+     text, or the model on a turntable, with its analysis. ← and → step
+     through the library.
+   - The shards a file is in are listed under its name; click one to open
+     that shard.
+   - Remove from library (the ⋯ menu, or the viewer) also takes the file
+     out of every shard it is in, after asking.
 3. Drag library items onto a shard in the list or onto the viewport, or press
    Add. New items are placed round the core from the connection graph.
 4. Click an item in the viewport, or in the layers list under the
@@ -93,8 +100,9 @@ cd apps/editor/src-tauri && SHARDS_SECRETS=memory cargo test
    Clicking an item also flies the camera to it; click it again, press Esc
    or use "Whole shard" (top right) to fly back. You can also type a request
    into the AI box, for example "more strands, calmer".
-   - Layers: double-click a name (or press F2) to rename the instance; the
-     eye hides an item for this session only, without changing the recipe.
+   - Layers: clicking a name turns the shard so the item can be seen;
+     double-click it (or press F2) to rename the instance; the eye hides an
+     item for this session only, without changing the recipe.
    - Top right of the viewport: sound on or off, and Rendered or Flat. Flat
      draws every item with its image but no lighting, shadows, bloom or
      motion, which is much cheaper; switch back to Rendered to see the
@@ -114,7 +122,7 @@ These have been run and checked:
 
 - The site renders the demo shard on WebGPU and on the WebGL 2 fallback.
   WebGPU was checked on a software adapter only (see the architecture doc).
-- All workspace tests pass: shard-core 37, intake 47, editor 3, Rust 28.
+- All workspace tests pass: shard-core 37, intake 47, editor 5, Rust 28.
   `cargo clippy` reports no warnings. The Rust tests include re-encoding a
   generated 1280×720, 60 fps clip with the system ffmpeg.
 - The editor UI, run in a browser against the stand-in backend, passed a
@@ -129,7 +137,12 @@ These have been run and checked:
   - the Flat and Rendered views;
   - flying to an item and back by clicking, and from the layers list;
   - hiding and renaming in the layers list;
-  - the text styles (pages, ticker, knot) close up.
+  - the text styles (pages, ticker, knot) close up;
+  - the view turning with a held drag, frame by frame;
+  - picking an item in the layers list when it is behind the core;
+  - the library viewer for a photo, a sound, a model, a video and a text,
+    and stepping through it with the arrow keys;
+  - removing a file that a shard uses.
   Timings from it are not meaningful: the browser drew with a software GPU,
   far slower than any real one.
 

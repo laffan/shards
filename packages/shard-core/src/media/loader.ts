@@ -361,7 +361,8 @@ async function loadAudio(src: string): Promise<LoadedAudio> {
   return { kind: 'audio', envelope, duration: buffer?.duration ?? 0, buffer };
 }
 
-async function loadModel(src: string, asset: AssetRef): Promise<LoadedModel> {
+/** Load a glTF, GLB or FBX model; `asset` says which (its format, or its path). */
+export async function loadModel(src: string, asset: Pick<AssetRef, 'path' | 'name' | 'meta'>): Promise<LoadedModel> {
   const format = asset.meta?.format ?? (asset.path ?? asset.name ?? '').toLowerCase().split('.').pop();
   if (format === 'fbx') {
     const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');

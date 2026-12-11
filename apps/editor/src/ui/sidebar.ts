@@ -2,7 +2,8 @@
  * The left sidebar: the project's shards on top, the library below. Library
  * files are dragged onto a shard (in the list or in the viewport) with
  * pointer events, so a finger works as well as a mouse; each also has an
- * "add to the open shard" button.
+ * "add to the open shard" button. Clicking a file opens it in the viewer;
+ * the shards it is in are listed under its name.
  */
 import type { Analysis } from '@shards/intake';
 import type { LibraryEntry } from '../backend/types';
@@ -22,6 +23,8 @@ export interface SidebarContext {
   importDropped(files: File[]): void;
   removeFile(hash: string): void;
   analyze(hash: string): void;
+  /** Show a library file in the viewer. */
+  viewFile(hash: string): void;
 }
 
 const KIND_ICON: Record<LibraryEntry['kind'], IconName> = { text: 'text', photo: 'photo', video: 'video', audio: 'audio', model: 'model' };
@@ -68,12 +71,11 @@ export function renderShards(root: HTMLElement, ctx: SidebarContext): void {
 
 export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
   const s = ctx.session;
-  const inShard = new Set(ctx.shardId ? Object.values(s.recipes.get(ctx.shardId)?.assets ?? {}).map((a) => a.hash) : []);
-  const used = new Set([...s.recipes.values()].flatMap((r) => Object.values(r.assets).map((a) => a.hash)));
   const items = s.library.map((f) => {
     const a: Analysis | undefined = s.analyses.get(f.hash);
     const busy = s.analysing.has(f.hash);
-    const here = inShard.has(f.hash);
+    const uses = s.shardsUsing(f.hash);
+    const here = uses.some((u) => u.id === ctx.shardId);
     const thumb = h(
       'div',
       { class: `thumb ${f.kind}` },
@@ -85,13 +87,25 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
         { label: a ? 'Analyse again' : 'Analyse', icon: 'sparkle', disabled: busy, run: () => ctx.analyze(f.hash) },
         ctx.shardId ? { label: here ? 'Add another copy to this shard' : 'Add to this shard', icon: 'plus', run: () => ctx.addToShard(ctx.shardId!, [f.hash]) } : null,
         null,
-        { label: 'Remove from library', icon: 'trash', danger: true, disabled: used.has(f.hash), title: used.has(f.hash) ? 'It is in a shard; remove it there first' : '', run: () => ctx.removeFile(f.hash) },
+        {
+          label: 'Remove from library',
+          icon: 'trash',
+          danger: true,
+          title: uses.length ? `Also takes it out of ${uses.length === 1 ? 'the shard' : `the ${uses.length} shards`} it is in` : '',
+          run: () => ctx.removeFile(f.hash),
+        },
       ]),
       { class: 'small', 'aria-haspopup': 'menu' },
     );
     const li = h(
       'li',
-      { class: `lib-item${here ? ' in-shard' : ''}${busy ? ' busy' : !a ? ' unanalysed' : ''}`, 'data-hash': f.hash, title: a?.summary || f.name },
+      {
+        class: `lib-item${here ? ' in-shard' : ''}${busy ? ' busy' : !a ? ' unanalysed' : ''}`,
+        'data-hash': f.hash,
+        title: a?.summary || f.name,
+        tabindex: 0,
+        'aria-label': `${f.name}, ${f.kind}. Enter to view.`,
+      },
       thumb,
       h(
         'div',
@@ -99,6 +113,26 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
         h('span', { class: 'name-row' }, h('span', { class: 'name' }, f.name)),
         h('small', {}, `${f.kind} · ${size(f.size)}${busy ? ' · analysing…' : a ? '' : ' · not analysed'}`),
         a?.palette.length ? h('span', { class: 'mini-swatches' }, a.palette.slice(0, 6).map((p) => h('i', { style: { background: p.color } }))) : null,
+        uses.length
+          ? h(
+              'span',
+              { class: 'lib-uses', 'aria-label': 'In shards' },
+              uses.map((u) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: `use-chip${u.id === ctx.shardId ? ' current' : ''}`,
+                    title: u.id === ctx.shardId ? `In this shard${u.count > 1 ? ` (${u.count} items)` : ''}` : `Open ${u.title}`,
+                    onclick: () => u.id !== ctx.shardId && ctx.openShard(u.id),
+                  },
+                  icon('shard'),
+                  h('span', {}, u.title),
+                  u.count > 1 ? h('span', { class: 'n' }, `×${u.count}`) : null,
+                ),
+              ),
+            )
+          : null,
       ),
       h(
         'div',
@@ -108,6 +142,17 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
       ),
     );
     dragSource(li, f.hash, ctx);
+    li.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button, .menu, input')) return;
+      // The click that ends a drag within the row is not a request to view.
+      if (performance.now() - lastDragEnd < 300) return;
+      ctx.viewFile(f.hash);
+    });
+    li.addEventListener('keydown', (e) => {
+      if (e.target !== li || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      ctx.viewFile(f.hash);
+    });
     return li;
   });
 
@@ -145,6 +190,8 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
 
 /** The drag under way, if any: a new one (or a stray state) ends it first. */
 let endDrag: (() => void) | null = null;
+/** When the last drag ended, so its closing click does not open the viewer. */
+let lastDragEnd = 0;
 
 /**
  * Pointer-driven drag of a library file onto a shard row or the viewport.
@@ -176,6 +223,7 @@ function dragSource(el: HTMLElement, hash: string, ctx: SidebarContext): void {
       over?.classList.remove('drop-over');
       document.body.classList.remove('dragging-file');
       const dragged = !!ghost;
+      if (dragged) lastDragEnd = performance.now();
       ghost?.remove();
       ghost = null;
       if (!dragged || !at) return;

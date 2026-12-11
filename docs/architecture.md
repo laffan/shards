@@ -164,14 +164,21 @@ The **webview** (`src/`) is plain TypeScript with no framework:
 - Library items are dragged with pointer events, so the same code works with
   touch. The drag listens on the window, not the row (the library is redrawn
   while files are analysed), the browser's own image drag is turned off, and
-  every way a drag can end removes its ghost.
+  every way a drag can end removes its ghost. A click that is not a drag
+  opens the file in the library viewer (`src/ui/viewer.ts`); models there
+  turn on `ModelPreview`, a small renderer of their own.
+- Each library file lists the shards it is in. Removing a file from the
+  library takes it out of every shard first (and out of their undo
+  history, since undo cannot bring the file back), saves them, then deletes
+  it.
 - The viewport has a toolbar (top right: rendered / flat, sound, back to the
   whole shard) and a progress card (bottom) for loading, building and
   compiling.
 - The right column is the inspector, with the layers panel at its foot (the
   inspector scrolls underneath): every item in the shard, to select (opens its
-  inspector), rename (double-click or F2), hide while editing (the eye; not
-  saved, the published shard still shows it) or fly to.
+  inspector, and turns the shard so it is in view), rename (double-click or
+  F2), hide while editing (the eye; not saved, the published shard still
+  shows it) or fly to.
 - Every border is a splitter, with its position saved.
 - The look follows conspiracy's design system:
   - `src/styles/base.css` sets four seed colours per theme (`--bg`, `--fg`,
