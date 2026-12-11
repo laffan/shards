@@ -1,0 +1,13 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`seeded randomness > known values do not drift between engines or releases 1`] = `
+[
+  77478211,
+  204058509,
+  150483780,
+]
+`;
+
+exports[`seeded randomness > known values do not drift between engines or releases 2`] = `1552521369`;
+
+exports[`seeded randomness > known values do not drift between engines or releases 3`] = `2110474432`;

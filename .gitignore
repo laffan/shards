@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+*.log
+.DS_Store
+apps/editor/src-tauri/gen/
+apps/editor/src-tauri/target/
+.vite/
+coverage/
+test-results/
+playwright-report/

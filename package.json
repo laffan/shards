@@ -1,0 +1,21 @@
+{
+  "name": "shards",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev:site": "pnpm --filter @shards/site dev",
+    "build:site": "pnpm --filter @shards/site build",
+    "dev:editor": "pnpm --filter @shards/editor dev",
+    "tauri": "pnpm --filter @shards/editor tauri",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2",
+    "vite": "^8.4.2",
+    "@types/three": "^0.187.0"
+  }
+}
