@@ -6,6 +6,8 @@
  * forces the WebGL 2 fallback; `?backend=webgpu` refuses the fallback.
  */
 import { type Backend, ShardView, parseIndex, parseRecipe, recipePath } from '@shards/core';
+import * as TSL from 'three/tsl';
+import * as THREE from 'three/webgpu';
 
 const params = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -88,7 +90,8 @@ async function main(): Promise<void> {
   showMode();
   // For tests and the editor's preview: the view, once ready.
   (window as unknown as { shard?: ShardView }).shard = view;
-  if (params.has('debug')) Object.assign(window, { TSL: await import('three/tsl'), THREE: await import('three/webgpu') });
+  // `?debug` exposes three.js and TSL for poking at materials from the console.
+  if (params.has('debug')) Object.assign(window, { TSL, THREE });
   document.documentElement.dataset.ready = 'true';
 }
 
