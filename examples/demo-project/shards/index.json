@@ -1,0 +1,5 @@
+{
+  "schema": "shards.index/1",
+  "default": "first-light",
+  "shards": [{ "id": "first-light", "title": "First light" }]
+}

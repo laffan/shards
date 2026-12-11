@@ -1,0 +1,297 @@
+{
+  "schema": "shards.recipe/1",
+  "id": "first-light",
+  "title": "First light",
+  "description": "July 1969, as remembered: a footprint, the Earth seen from somewhere else, a grainy broadcast and a voice.",
+  "seed": 1969072,
+  "core": {
+    "radius": 0.32,
+    "color": "#ffd2a1",
+    "intensity": 6,
+    "void": 0.82,
+    "lensing": 0.45,
+    "pull": 0.4
+  },
+  "assets": {
+    "footprint": {
+      "kind": "photo",
+      "path": "../../library/files/39eeca0716db9b0b.jpg",
+      "name": "as11-40-5878.jpg",
+      "hash": "39eeca0716db9b0bdffec89febd4ea9e1544e50f6d96fb4b4043310fd0734a76",
+      "meta": {
+        "width": 1274,
+        "height": 1280
+      }
+    },
+    "earthrise": {
+      "kind": "photo",
+      "path": "../../library/files/dcccab9b745aabdf.jpg",
+      "name": "as11-44-6552.jpg",
+      "hash": "dcccab9b745aabdf9970c311bc0e403618d7befecf7a3631c8f1d3193c5260ae",
+      "meta": {
+        "width": 1280,
+        "height": 1280
+      }
+    },
+    "marble": {
+      "kind": "photo",
+      "path": "../../library/files/7b7c0355c8647a05.jpg",
+      "name": "as17-148-22727.jpg",
+      "hash": "7b7c0355c8647a053c4f9f3cf259029d2342e91d5cc6adbcc335ae17bbdd7654",
+      "meta": {
+        "width": 1280,
+        "height": 1280
+      }
+    },
+    "broadcast": {
+      "kind": "video",
+      "path": "../../library/files/f05fa9ec5fd0bcfa.mp4",
+      "name": "apollo-11-moonwalk.mp4",
+      "hash": "f05fa9ec5fd0bcfa3e70fd014be6271bef4ea2a8d0aa0668125cb512fdc79fd5",
+      "meta": {
+        "width": 480,
+        "height": 352,
+        "duration": 10
+      }
+    },
+    "voice": {
+      "kind": "audio",
+      "path": "../../library/files/432232df6cb97060.mp3",
+      "name": "space-runs-in-the-family.mp3",
+      "hash": "432232df6cb97060b2954f4e3f722b03645ff5ca5767a26f3b9bdcc119923eca",
+      "meta": {
+        "duration": 28
+      }
+    },
+    "shell": {
+      "kind": "model",
+      "path": "../../library/files/5495a827bb3f698b.glb",
+      "name": "shell.glb",
+      "hash": "5495a827bb3f698b1ad8169ea50cab39bbda13204f2cb5e09f35f0e1f31a6e7d",
+      "meta": {
+        "format": "glb"
+      }
+    },
+    "letter": {
+      "kind": "text",
+      "name": "letter.txt",
+      "text": "My grandmother kept the newspaper from that July folded in the drawer with the buttons. She said the television hummed all night and nobody spoke, and in the morning the sea looked different, as if someone had been watching it from very far away."
+    }
+  },
+  "items": [
+    {
+      "id": "footprint",
+      "asset": "footprint",
+      "style": "photo.torn",
+      "label": "Footprint",
+      "placement": {
+        "azimuth": 0.35,
+        "elevation": 0.12,
+        "radius": 2.5,
+        "spin": 0.2
+      },
+      "distortion": 0.45,
+      "cameraResponse": 0.6,
+      "effects": {
+        "bleed": [],
+        "pixelate": 0,
+        "tear": 0.2
+      },
+      "params": {
+        "pieces": 7,
+        "spread": 0.4
+      }
+    },
+    {
+      "id": "earthrise",
+      "asset": "earthrise",
+      "style": "photo.crumpled",
+      "label": "Earthrise",
+      "placement": {
+        "azimuth": 2.2,
+        "elevation": -0.28,
+        "radius": 2.6,
+        "spin": -0.35
+      },
+      "distortion": 0.4,
+      "cameraResponse": 0.5,
+      "effects": {
+        "bleed": [
+          {
+            "into": "footprint",
+            "amount": 0.45
+          }
+        ],
+        "pixelate": 0,
+        "tear": 0
+      },
+      "params": {
+        "creases": 18
+      }
+    },
+    {
+      "id": "marble",
+      "asset": "marble",
+      "style": "photo.glitch",
+      "label": "Blue marble",
+      "placement": {
+        "azimuth": 4.15,
+        "elevation": 0.42,
+        "radius": 2.7,
+        "spin": 0.5
+      },
+      "distortion": 0.35,
+      "cameraResponse": 0.7,
+      "effects": {
+        "bleed": [],
+        "pixelate": 0.25,
+        "tear": 0
+      },
+      "params": {
+        "arrangement": "fan",
+        "slices": 14
+      }
+    },
+    {
+      "id": "broadcast",
+      "asset": "broadcast",
+      "style": "video.glass",
+      "label": "Broadcast",
+      "placement": {
+        "azimuth": 3.2,
+        "elevation": -0.05,
+        "radius": 2.8,
+        "spin": 0.1
+      },
+      "distortion": 0.4,
+      "cameraResponse": 0.8,
+      "effects": {
+        "bleed": [],
+        "pixelate": 0,
+        "tear": 0
+      },
+      "params": {
+        "shards": 12,
+        "roughness": 0.35
+      },
+      "media": {
+        "playback": "scrub",
+        "volume": 0.8,
+        "start": 0
+      }
+    },
+    {
+      "id": "voice",
+      "asset": "voice",
+      "style": "audio.thorns",
+      "label": "Voice",
+      "placement": {
+        "azimuth": 1.1,
+        "elevation": 1.0,
+        "radius": 1.3
+      },
+      "distortion": 0.3,
+      "cameraResponse": 0.5,
+      "effects": {
+        "bleed": [],
+        "pixelate": 0,
+        "tear": 0
+      },
+      "params": {
+        "spikes": 180,
+        "reach": 1.2
+      },
+      "media": {
+        "playback": "scrub",
+        "volume": 0.8,
+        "start": 0
+      }
+    },
+    {
+      "id": "letter",
+      "asset": "letter",
+      "style": "text.knot",
+      "label": "Letter",
+      "placement": {
+        "azimuth": 5.4,
+        "elevation": 0.3,
+        "radius": 2.2
+      },
+      "distortion": 0.3,
+      "cameraResponse": 0.45,
+      "effects": {
+        "bleed": [],
+        "pixelate": 0,
+        "tear": 0
+      },
+      "params": {
+        "p": 2,
+        "q": 3,
+        "repeats": 1,
+        "glow": 0.2
+      }
+    },
+    {
+      "id": "shell",
+      "asset": "shell",
+      "style": "model.distort",
+      "label": "Shell",
+      "placement": {
+        "azimuth": 5.6,
+        "elevation": -0.6,
+        "radius": 2.6,
+        "spin": 1.1
+      },
+      "distortion": 0.35,
+      "cameraResponse": 0.5,
+      "effects": {
+        "bleed": [],
+        "pixelate": 0,
+        "tear": 0
+      },
+      "params": {
+        "stretch": 0.35,
+        "melt": 0.25
+      }
+    }
+  ],
+  "links": [
+    {
+      "a": "footprint",
+      "b": "earthrise",
+      "strength": 0.8
+    },
+    {
+      "a": "broadcast",
+      "b": "footprint",
+      "strength": 0.6
+    },
+    {
+      "a": "letter",
+      "b": "shell",
+      "strength": 0.5
+    },
+    {
+      "a": "voice",
+      "b": "broadcast",
+      "strength": 0.7
+    }
+  ],
+  "camera": {
+    "initial": {
+      "azimuth": 1.25,
+      "elevation": 0.22
+    }
+  },
+  "thorns": {
+    "count": 60,
+    "curl": 0.7,
+    "barbs": 0.45,
+    "thickness": 0.045
+  },
+  "post": {
+    "dof": {
+      "bokeh": 1.0
+    }
+  }
+}

@@ -71,7 +71,7 @@ export const Placement = z.object({
   tilt: z.number().min(-Math.PI).max(Math.PI).default(0),
   scale: z.number().positive().max(20).default(1),
   /** What the item's front faces. */
-  facing: z.enum(['core', 'outward', 'tangent']).default('core'),
+  facing: z.enum(['core', 'outward', 'tangent']).default('outward'),
 });
 export type Placement = z.infer<typeof Placement>;
 

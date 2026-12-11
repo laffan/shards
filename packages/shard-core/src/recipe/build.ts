@@ -87,11 +87,11 @@ export function addItem(recipe: Recipe, assetId: string, asset: AssetRef, option
   const placement: Placement = {
     azimuth: index * golden + rng.range(-0.3, 0.3),
     elevation: rng.range(-0.75, 0.75),
-    radius: rng.range(1.5, 2.6),
+    radius: rng.range(2.1, 3.0),
     spin: rng.range(-Math.PI, Math.PI),
     tilt: rng.range(-0.35, 0.35),
     scale: 1,
-    facing: 'core',
+    facing: 'outward',
     ...options.placement,
   };
   const item: Item = {

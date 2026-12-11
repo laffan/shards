@@ -1,0 +1,89 @@
+:root {
+  color-scheme: dark;
+  --fg: rgba(236, 228, 214, 0.62);
+  --fg-dim: rgba(236, 228, 214, 0.34);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  color: var(--fg);
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+  cursor: grab;
+}
+#stage:active {
+  cursor: grabbing;
+}
+#caption {
+  position: fixed;
+  left: max(1.4rem, env(safe-area-inset-left));
+  bottom: max(1.2rem, env(safe-area-inset-bottom));
+  max-width: min(28rem, 70vw);
+  pointer-events: none;
+  transition: opacity 1.6s ease;
+}
+#caption.faded {
+  opacity: 0;
+}
+#caption h1 {
+  font-weight: 400;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  margin: 0 0 0.3rem;
+}
+#caption p {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  margin: 0;
+  color: var(--fg-dim);
+}
+#controls {
+  position: fixed;
+  right: max(1.2rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 0.4rem;
+}
+#controls button {
+  font: inherit;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--fg-dim);
+  background: none;
+  border: 1px solid rgba(236, 228, 214, 0.14);
+  border-radius: 999px;
+  padding: 0.45rem 0.8rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+#controls button:hover,
+#controls button:focus-visible {
+  color: var(--fg);
+  border-color: rgba(236, 228, 214, 0.35);
+  outline: none;
+}
+#status {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  color: var(--fg-dim);
+  pointer-events: none;
+  text-align: center;
+  padding: 2rem;
+}
+#status:empty {
+  display: none;
+}

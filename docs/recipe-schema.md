@@ -50,6 +50,20 @@ shards.project.json         project settings (name, editor state)
 Asset paths in a recipe are resolved **relative to the recipe's own URL**, so
 `shards/<id>/recipe.json` refers to `../../library/files/<sha>.jpg`.
 
+`shards/index.json` (`ShardIndex` in `packages/shard-core/src/recipe/project.ts`):
+
+```json
+{
+  "schema": "shards.index/1",
+  "default": "first-light",
+  "shards": [{ "id": "first-light", "title": "First light" }]
+}
+```
+
+Each entry's recipe is at `path` relative to the index, by default
+`<id>/recipe.json`. The site opens `?shard=<id>` if given, else `default`,
+else the first entry.
+
 ## Top level
 
 | field | type | default | meaning |
@@ -202,7 +216,7 @@ Spherical coordinates around the core's centre.
 | `spin` | radians | `0` | rotation about the radial axis |
 | `tilt` | −π–π | `0` | lean about the tangent axis |
 | `scale` | > 0, ≤ 20 | `1` | |
-| `facing` | `core` \| `outward` \| `tangent` | `core` | which way the item's front faces |
+| `facing` | `core` \| `outward` \| `tangent` | `outward` | which way the item's front faces: `outward`, toward a viewer outside, with the core lighting it from behind; `core`, toward the core, showing the viewer its back; `tangent`, edge-on to the core |
 
 ### `effects` (per-material tier)
 
@@ -230,25 +244,38 @@ intake layout writes these from the connection graph.
 ## Presentation styles
 
 Each style is a module in `packages/shard-core/src/styles/`. Parameters are
-listed as `key` (type, range, default).
+listed as `key` (type, range, default). Sizes are in core radii, like
+everything else in a recipe.
+
+Styles are anchored one of two ways:
+
+- **at the item** (`photo.*`, `video.*`, `text.pages`, `model.distort`,
+  `model.invert`, `model.shatter`): the object sits at the placement point
+  and is turned by `facing`;
+- **on the core** (`text.knot`, `text.ribbon`, `text.ticker`, `audio.*`,
+  `model.repeat`): the object circles the core; its axis points along the
+  placement direction (azimuth, elevation), `spin` turns it about that axis,
+  `tilt` leans it, and the placement `radius` sets how far out it circles.
 
 ### Text
 
 - **`text.knot`** — Knotted string. One looping line of text that circles the
   core and ties itself in a knot. *Distortion:* how loose and tangled the knot
-  is. Params: `p` (int 1–7, 2), `q` (int 1–9, 3), `repeats` (1–8, 2),
-  `height` (0.04–0.5, 0.16), `font` (`serif`|`mono`|`hand`, serif),
+  is. Params: `p` (int 1–7, 2), `q` (int 1–9, 3), `repeats` (1–8, 2; times
+  the whole text runs along the string, which loops round the knot as often as
+  that needs, up to ten laps; a short text repeats until the knot closes),
+  `height` (0.1–1.2, 0.35), `font` (`serif`|`mono`|`hand`, serif),
   `ink` (colour, #f3e6cf), `glow` (0–1, 0.35).
 - **`text.ribbon`** — Ribbon. Text printed along a twisting paper ribbon.
-  *Distortion:* crinkle and ragged edges. Params: `width` (0.08–0.8, 0.28),
+  *Distortion:* crinkle and ragged edges. Params: `width` (0.2–2, 0.7),
   `twist` (0–6, 1.5), `sweep` (0.15–1, 0.6), `font`, `paper` (#e9e0cf),
   `ink` (#1b1510).
 - **`text.ticker`** — Ticker tape spiralling out from the core. *Distortion:*
-  unspooling and kinks. Params: `turns` (0.5–6, 2.2), `width` (0.04–0.3, 0.09),
+  unspooling and kinks. Params: `turns` (0.5–6, 2.2), `width` (0.1–1, 0.3),
   `rise` (0–2, 0.7), `paper` (#efe9d8), `ink` (#141414).
 - **`text.pages`** — Pages. The text split across small torn pages scattered
   like leaves. *Distortion:* crumpling and tearing. Params: `pages` (int 1–24, 6),
-  `size` (0.2–1.6, 0.6), `spread` (0–1, 0.55), `font`, `paper` (#ebe3d2),
+  `size` (page height, 0.4–3, 1.2), `spread` (0–1, 0.55), `font`, `paper` (#ebe3d2),
   `ink` (#20160f).
 
 ### Photos
@@ -282,7 +309,7 @@ listed as `key` (type, range, default).
   length. *Distortion:* jaggedness. Params: `spikes` (int 16–512, 160),
   `reach` (0.1–3, 1.1), `ring` (0.2–3, 1.05), `color` (#c9b8a6), `glow` (0–1, 0.25).
 - **`audio.ring`** — Waveform bands orbiting the core like a damaged groove.
-  *Distortion:* tangle. Params: `bands` (int 1–6, 3), `width` (0.02–0.6, 0.12),
+  *Distortion:* tangle. Params: `bands` (int 1–6, 3), `width` (0.04–1.2, 0.25),
   `amplitude` (0–1.5, 0.5), `color` (#e8d9c4), `glow` (0–1, 0.6).
 
 ### 3D models (glb, gltf, fbx)

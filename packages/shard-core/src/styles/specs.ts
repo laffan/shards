@@ -78,8 +78,8 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
     params: [
       int('p', 'Knot winds (p)', 1, 7, 2, 'Times the string winds around the knot’s axis.'),
       int('q', 'Knot turns (q)', 1, 9, 3, 'Times the string turns through the core’s hole.'),
-      num('repeats', 'Text repeats', 1, 8, 2),
-      num('height', 'Letter height', 0.04, 0.5, 0.16, 'In core radii.'),
+      num('repeats', 'Text repeats', 1, 8, 2, 'Times the whole text runs along the string; a short text repeats until the knot closes.'),
+      num('height', 'Letter height', 0.1, 1.2, 0.35, 'In core radii.'),
       pick('font', 'Font', FONTS, 'serif'),
       color('ink', 'Ink', '#f3e6cf'),
       num('glow', 'Glow', 0, 1, 0.35),
@@ -92,7 +92,7 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
     description: 'Text printed along a twisting paper ribbon that wraps part of the shard.',
     distortion: 'How crinkled the ribbon is and how ragged its edges tear.',
     params: [
-      num('width', 'Ribbon width', 0.08, 0.8, 0.28),
+      num('width', 'Ribbon width', 0.2, 2, 0.7, 'In core radii.'),
       num('twist', 'Twists', 0, 6, 1.5),
       num('sweep', 'Sweep', 0.15, 1, 0.6, 'Fraction of a full turn the ribbon covers.'),
       pick('font', 'Font', FONTS, 'serif'),
@@ -108,7 +108,7 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
     distortion: 'How far the tape unspools and kinks.',
     params: [
       num('turns', 'Turns', 0.5, 6, 2.2),
-      num('width', 'Tape width', 0.04, 0.3, 0.09),
+      num('width', 'Tape width', 0.1, 1, 0.3, 'In core radii.'),
       num('rise', 'Rise', 0, 2, 0.7, 'How far the spiral climbs per turn, in core radii.'),
       color('paper', 'Paper', '#efe9d8'),
       color('ink', 'Ink', '#141414'),
@@ -122,7 +122,7 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
     distortion: 'How crumpled and torn the pages are.',
     params: [
       int('pages', 'Pages', 1, 24, 6),
-      num('size', 'Page size', 0.2, 1.6, 0.6),
+      num('size', 'Page height', 0.4, 3, 1.2, 'In core radii.'),
       num('spread', 'Spread', 0, 1, 0.55),
       pick('font', 'Font', FONTS, 'serif'),
       color('paper', 'Paper', '#ebe3d2'),
@@ -225,7 +225,7 @@ export const STYLE_SPECS: readonly StyleSpec[] = [
     distortion: 'How tangled the bands are.',
     params: [
       int('bands', 'Bands', 1, 6, 3),
-      num('width', 'Band width', 0.02, 0.6, 0.12),
+      num('width', 'Band width', 0.04, 1.2, 0.25, 'In core radii; loud passages widen it.'),
       num('amplitude', 'Amplitude', 0, 1.5, 0.5),
       color('color', 'Colour', '#e8d9c4'),
       num('glow', 'Glow', 0, 1, 0.6),
