@@ -1,0 +1,30 @@
+{
+  "name": "@shards/editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Shards editor (Tauri): collect media into shards, analyse it, arrange it, publish it.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "icons": "python3 scripts/icon.py src-tauri/icons/source.png && tauri icon src-tauri/icons/source.png"
+  },
+  "dependencies": {
+    "@shards/core": "workspace:*",
+    "@shards/intake": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-opener": "2.7.3",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/three": "^0.187.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

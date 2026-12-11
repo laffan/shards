@@ -7,7 +7,7 @@
   "scripts": {
     "dev:site": "pnpm --filter @shards/site dev",
     "build:site": "pnpm --filter @shards/site build",
-    "dev:editor": "pnpm --filter @shards/editor dev",
+    "dev:editor": "pnpm --filter @shards/site build && pnpm --filter @shards/editor dev",
     "tauri": "pnpm --filter @shards/editor tauri",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test"

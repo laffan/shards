@@ -1,0 +1,59 @@
+{
+  "schema": "shards.library/1",
+  "files": [
+    {
+      "hash": "39eeca0716db9b0bdffec89febd4ea9e1544e50f6d96fb4b4043310fd0734a76",
+      "name": "as11-40-5878.jpg",
+      "kind": "photo",
+      "ext": "jpg",
+      "size": 291857,
+      "path": "library/files/39eeca0716db9b0b.jpg",
+      "addedAt": 1796083200000
+    },
+    {
+      "hash": "432232df6cb97060b2954f4e3f722b03645ff5ca5767a26f3b9bdcc119923eca",
+      "name": "space-runs-in-the-family.mp3",
+      "kind": "audio",
+      "ext": "mp3",
+      "size": 224488,
+      "path": "library/files/432232df6cb97060.mp3",
+      "addedAt": 1796083200000
+    },
+    {
+      "hash": "5495a827bb3f698b1ad8169ea50cab39bbda13204f2cb5e09f35f0e1f31a6e7d",
+      "name": "shell.glb",
+      "kind": "model",
+      "ext": "glb",
+      "size": 527308,
+      "path": "library/files/5495a827bb3f698b.glb",
+      "addedAt": 1796083200000
+    },
+    {
+      "hash": "7b7c0355c8647a053c4f9f3cf259029d2342e91d5cc6adbcc335ae17bbdd7654",
+      "name": "as17-148-22727.jpg",
+      "kind": "photo",
+      "ext": "jpg",
+      "size": 183626,
+      "path": "library/files/7b7c0355c8647a05.jpg",
+      "addedAt": 1796083200000
+    },
+    {
+      "hash": "dcccab9b745aabdf9970c311bc0e403618d7befecf7a3631c8f1d3193c5260ae",
+      "name": "as11-44-6552.jpg",
+      "kind": "photo",
+      "ext": "jpg",
+      "size": 88301,
+      "path": "library/files/dcccab9b745aabdf.jpg",
+      "addedAt": 1796083200000
+    },
+    {
+      "hash": "f05fa9ec5fd0bcfa3e70fd014be6271bef4ea2a8d0aa0668125cb512fdc79fd5",
+      "name": "apollo-11-moonwalk.mp4",
+      "kind": "video",
+      "ext": "mp4",
+      "size": 424202,
+      "path": "library/files/f05fa9ec5fd0bcfa.mp4",
+      "addedAt": 1796083200000
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Shards</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body class="no-project">
+    <div id="app">
+      <header id="topbar" data-tauri-drag-region>
+        <button id="projects-toggle" type="button" class="icon" aria-label="Projects" aria-expanded="false" title="Projects">☰</button>
+        <span id="project-name" data-tauri-drag-region>Shards</span>
+        <span id="git-state" class="muted" data-tauri-drag-region></span>
+        <span class="spacer" data-tauri-drag-region></span>
+        <button id="undo" type="button" class="icon" title="Undo (⌘Z)" aria-label="Undo" disabled>↶</button>
+        <button id="redo" type="button" class="icon" title="Redo (⇧⌘Z)" aria-label="Redo" disabled>↷</button>
+        <span class="spacer" data-tauri-drag-region></span>
+        <button id="preview-btn" type="button" title="See the project as it will be published" disabled>Preview</button>
+        <button id="commit-btn" type="button" title="Commit every change" disabled>Commit</button>
+        <button id="push-btn" type="button" class="primary" title="Push to GitHub; GitHub Pages publishes main" disabled>Push main</button>
+      </header>
+
+      <main id="workspace">
+        <aside id="left" aria-label="Shards and library">
+          <section id="shards" aria-label="Shards"></section>
+          <div id="split-shards" class="split y" aria-label="Resize shards and library"></div>
+          <section id="library" aria-label="Library"></section>
+        </aside>
+        <div id="split-left" class="split x" aria-label="Resize left panel"></div>
+        <section id="center">
+          <div id="viewport" data-drop-shard="current" aria-label="Shard. Drag to turn it; click an item to select it.">
+            <div id="viewport-canvas"></div>
+            <div id="empty"></div>
+          </div>
+          <div id="preview-pane" aria-label="Preview">
+            <div id="preview-bar">
+              <span id="preview-url" class="muted"></span>
+              <span class="spacer"></span>
+              <button id="preview-reload" type="button">Reload</button>
+              <button id="preview-open" type="button">Open in browser</button>
+              <button id="preview-close" type="button" class="icon" aria-label="Close preview">×</button>
+            </div>
+            <div id="preview-host"></div>
+          </div>
+        </section>
+        <div id="split-right" class="split x" aria-label="Resize inspector"></div>
+        <aside id="inspector" aria-label="Inspector"></aside>
+      </main>
+
+      <div id="split-console" class="split y" aria-label="Resize console"></div>
+      <section id="console" aria-label="Console"></section>
+
+      <footer id="statusbar">
+        <button id="console-toggle" type="button" aria-expanded="false" title="Console (⌘`)">Console <span id="console-badge" class="badge"></span></button>
+        <span id="statusline" role="status"></span>
+        <span class="spacer"></span>
+        <span id="renderer" class="muted"></span>
+        <button id="settings-btn" type="button" class="ghost" title="Settings">Settings</button>
+      </footer>
+    </div>
+
+    <div id="scrim"></div>
+    <aside id="projects" aria-label="Projects"></aside>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

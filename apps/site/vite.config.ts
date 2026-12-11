@@ -8,6 +8,9 @@ export default defineConfig({
   publicDir: process.env.SHARDS_PROJECT ?? '../../examples/demo-project',
   build: {
     outDir: 'dist',
+    // The editor copies `index.html` and `runtime/` into each project, and
+    // replaces only those on every sync; a project's own files never collide.
+    assetsDir: 'runtime',
     target: 'es2022',
     // Assets only: a project's own files are copied in at publish time.
     copyPublicDir: process.env.SHARDS_COPY_PROJECT === '1',

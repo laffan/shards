@@ -38,7 +38,8 @@ undo history is a history of recipes.
 A project (a shard network) is a git repository served by GitHub Pages:
 
 ```
-index.html, assets/…        the static site (copied from apps/site at publish)
+index.html, runtime/…       the static site (apps/site's build; the editor copies
+                            it in and replaces it whole on every sync)
 shards/index.json           which shards exist, in order
 shards/<id>/recipe.json     one recipe per shard
 library/files/<sha>.<ext>   asset files, named by content hash
