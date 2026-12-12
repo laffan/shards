@@ -51,6 +51,9 @@ pub struct Progress {
     /// What `current` and `total` count: `objects`, `bytes`, `files`.
     pub unit: &'static str,
     pub done: bool,
+    /// The stage of a longer job this belongs to, for the UI to show (an import: "Re-encoding").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -121,6 +124,7 @@ pub struct Task {
     label: String,
     source: &'static str,
     unit: &'static str,
+    step: Option<&'static str>,
     last: RefCell<Option<Instant>>,
     project: Option<String>,
 }
@@ -131,12 +135,21 @@ pub fn task(source: &'static str, label: impl Into<String>, unit: &'static str) 
         label: label.into(),
         source,
         unit,
+        step: None,
         last: RefCell::new(None),
         project: current_project(),
     }
 }
 
 impl Task {
+    /// The same task under an id the webview chose (`import:<token>`), as one
+    /// stage (`step`) of a longer job: the webview shows it beside that job.
+    pub fn tagged(mut self, id: &str, step: &'static str) -> Task {
+        self.id = id.to_string();
+        self.step = Some(step);
+        self
+    }
+
     pub fn update(&self, current: u64, total: u64) {
         let now = Instant::now();
         let due = self.last.borrow().is_none_or(|t| now.duration_since(t) >= Duration::from_millis(150));
@@ -159,7 +172,7 @@ impl Task {
             source: self.source,
             message: self.label.clone(),
             project_id: self.project.clone(),
-            progress: Some(Progress { task: self.id.clone(), label: self.label.clone(), current, total, unit: self.unit, done }),
+            progress: Some(Progress { task: self.id.clone(), label: self.label.clone(), current, total, unit: self.unit, done, step: self.step }),
         });
     }
 }

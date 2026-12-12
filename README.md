@@ -84,8 +84,12 @@ cd apps/editor/src-tauri && SHARDS_SECRETS=memory cargo test
 
 1. Open the projects list (☰, top left), name a project, and press Add.
    Each project is a git repository that is also a publishable site.
-2. Drag files onto the library (bottom left), or press + there. Files are
-   analysed as they arrive if a model and key are set in Settings → AI.
+2. Drag files onto the library (bottom left), or press + there. Every file
+   appears at once with its name and kind; copying, re-encoding (videos)
+   and analysis show as a progress bar under the name, so the editor stays
+   usable while they run. Files are analysed with AI as they arrive if a
+   model and key are set in Settings → AI; colors and an index are made
+   either way.
    - Click a file to open it in the viewer: the picture, a player, the
      text, or the model on a turntable, with its analysis. ← and → step
      through the library.
@@ -105,6 +109,12 @@ cd apps/editor/src-tauri && SHARDS_SECRETS=memory cargo test
      item for this session only, without changing the recipe.
    - Size, in the inspector, scales an item up or down so it takes more or
      less of the shard; `[` and `]` do the same for the selected item.
+   - Shattered videos and torn photos pull their pieces most of the way
+     back together while the pointer rests on them, while they are
+     selected, or when the camera comes close.
+   - Colored lights (inspector, with nothing selected): a new light takes
+     its color from the shard's photos and videos; "Match the media"
+     recolors them all.
    - Top right of the viewport: sound on or off, Rendered or Flat, and
      turning on its own. Flat draws every item with its image but no
      lighting, shadows, bloom or motion, which is much cheaper; switch back
@@ -139,7 +149,7 @@ These have been run and checked:
 
 - The site renders the demo shard on WebGPU and on the WebGL 2 fallback.
   WebGPU was checked on a software adapter only (see the architecture doc).
-- All workspace tests pass: shard-core 43, intake 47, editor 5, Rust 28.
+- All workspace tests pass: shard-core 45, intake 50, editor 7, Rust 28.
   `cargo clippy` reports no warnings. The Rust tests include re-encoding a
   generated 1280×720, 60 fps clip with the system ffmpeg.
 - The editor UI, run in a browser against the stand-in backend, passed a
@@ -173,13 +183,22 @@ These have been run and checked:
   - the network map in the editor (dragging a shard, opening one) and on
     the site (the minimap, travelling to a shard, and back with the
     browser's Back).
+- A fourth pass, in the same setting, covered:
+  - import rows appearing at once for a mixed drop, with their stages and
+    progress (the import itself stubbed to be slow, since the stand-in
+    backend has no ffmpeg), a failed import, and an unsupported file;
+  - analysing a three-minute video with the view paused: the page's
+    longest frame gap was 67 ms;
+  - the shattered screen and the torn photo apart and gathered, in Flat and
+    Rendered, and gathering on hover.
 
 These are written but have not been run:
 
 - The desktop app itself. No GUI session was available here, so nothing that
   needs Tauri has been exercised: the child-webview preview, drag-and-drop of
-  file paths, the keychain on macOS, dialogs, and the import progress for
-  re-encoding.
+  file paths, the keychain on macOS, dialogs, and the Rust side of import
+  progress (re-encoding and copying stages). Whether the video stall seen on
+  the Mac is gone has to be checked there.
 - Sound. Intermittent playback of audio and of video sound was checked only
   by its scheduling tests; nothing here could listen. The sound track of an
   exported video was present but not checked for length or sync.

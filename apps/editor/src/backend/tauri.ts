@@ -41,6 +41,7 @@ export function tauriBackend(): Backend {
     list: (id, path) => invoke('file_list', { id, path }),
 
     importPaths: (id, paths) => invoke('library_import', { id, paths }),
+    importPath: (id, path, token) => invoke('library_import_one', { id, path, token }),
     importFile: async (id, file) =>
       invoke('library_import_bytes', new Uint8Array(await file.arrayBuffer()), {
         headers: { 'x-project': enc(id), 'x-name': enc(file.name) },

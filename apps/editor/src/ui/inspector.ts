@@ -5,8 +5,8 @@
  * Sliders show their effect live (`live`, not recorded) and record one undo
  * step when released (`commit`).
  */
-import { type Item, type ParamSpec, type Recipe, STYLE_SPECS, resolveParams, styleSpec, stylesFor } from '@shards/core';
-import type { Analysis } from '@shards/intake';
+import { type Item, MAX_STRANDS, MAX_THORNS, type ParamSpec, type Recipe, STYLE_SPECS, resolveParams, styleSpec, stylesFor } from '@shards/core';
+import { type Analysis, type Swatch, lightColors } from '@shards/intake';
 import { button, checkbox, clear, colorInput, group, h, iconButton, select, slider, textInput } from './dom';
 import { type IconName, icon } from './icons';
 
@@ -223,11 +223,35 @@ function mediaFields(ctx: InspectorContext, r: Recipe, p: string, item: Item, du
   ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x);
 }
 
-/** Colours offered for a new core light, in turn. */
-const LIGHT_COLOURS = ['#ff6a3d', '#4f8cff', '#b45cff', '#38d6a0', '#ffd166', '#ff4f9a'];
+/** Colors offered for a new core light, in turn, where the shard's media have no palettes yet. */
+const LIGHT_COLORS = ['#ff6a3d', '#4f8cff', '#b45cff', '#38d6a0', '#ffd166', '#ff4f9a'];
+
+/** The palettes of the shard's photos and videos, from their analyses. */
+function mediaPalettes(ctx: InspectorContext, r: Recipe): Swatch[][] {
+  const out: Swatch[][] = [];
+  const seen = new Set<string>();
+  for (const item of r.items) {
+    const kind = r.assets[item.asset]?.kind;
+    if ((kind !== 'photo' && kind !== 'video') || seen.has(item.asset)) continue;
+    seen.add(item.asset);
+    const palette = ctx.analyses.get(item.asset)?.palette;
+    if (palette?.length) out.push(palette);
+  }
+  return out;
+}
 
 function lightFields(ctx: InspectorContext, r: Recipe): HTMLElement[] {
   const lights = r.core.lights;
+  const palettes = mediaPalettes(ctx, r);
+  const add = () => {
+    const color = lightColors(palettes, 1, lights.map((l) => l.color))[0] ?? LIGHT_COLORS[lights.length % LIGHT_COLORS.length];
+    ctx.commit(setIn(r, 'core.lights', [...lights, { color, intensity: 1, distance: 1.4 }]));
+  };
+  // Every light recolored from the media, in order.
+  const match = () => {
+    const colors = lightColors(palettes, lights.length);
+    ctx.commit(setIn(r, 'core.lights', lights.map((l, i) => ({ ...l, color: colors[i] ?? l.color }))));
+  };
   const rows = lights.map((_, j) =>
     h(
       'div',
@@ -238,15 +262,19 @@ function lightFields(ctx: InspectorContext, r: Recipe): HTMLElement[] {
     ),
   );
   return ([
-    h('p', { class: 'muted' }, lights.length ? 'Coloured lights circling the core; the corona and strands take on their colours.' : 'Only the core light. Add coloured lights that circle the core.'),
+    h(
+      'p',
+      { class: 'muted' },
+      lights.length ? 'Colored lights circling the core; the corona and strands take on their colors.' : 'Only the core light. Add colored lights that circle the core.',
+      palettes.length ? ' New lights take their colors from the shard\'s photos and videos.' : '',
+    ),
     ...rows,
-    lights.length < 6
-      ? h(
-          'div',
-          { class: 'actions-buttons' },
-          button('Add light', () => ctx.commit(setIn(r, 'core.lights', [...lights, { color: LIGHT_COLOURS[lights.length % LIGHT_COLOURS.length], intensity: 1, distance: 1.4 }])), { class: 'small' }, 'plus'),
-        )
-      : null,
+    h(
+      'div',
+      { class: 'actions-buttons' },
+      lights.length < 6 ? button('Add light', add, { class: 'small' }, 'plus') : null,
+      lights.length && palettes.length ? button('Match the media', match, { class: 'small', title: 'Recolor every light from the palettes of the shard\'s photos and videos' }, 'sparkle') : null,
+    ),
   ] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x);
 }
 
@@ -323,19 +351,19 @@ function shardPanel(ctx: InspectorContext): HTMLElement {
       num(ctx, r, 'core.lensing', 'Lensing', 0, 1),
       num(ctx, r, 'core.pull', 'Pull', 0, 1, { help: 'How strongly items are drawn toward the core' }),
     ], true),
-    group('shard.lights', 'Coloured lights', lightFields(ctx, r)),
+    group('shard.lights', 'Colored lights', lightFields(ctx, r)),
     group('shard.thorns', 'Strands and thorns', [
-      num(ctx, r, 'thorns.strands', 'Strands', 0, 400, { int: true, help: 'Threads woven round the whole shard' }),
-      color(ctx, r, 'thorns.strandColor', 'Strand colour'),
-      num(ctx, r, 'thorns.strandTint', 'Media colour', 0, 1, { help: 'How much strands take on the colours of the photos and videos they pass' }),
-      num(ctx, r, 'thorns.count', 'Thorns', 0, 600, { int: true, help: 'Spikes from the core; none by default' }),
+      num(ctx, r, 'thorns.strands', 'Strands', 0, MAX_STRANDS, { int: true, help: 'Threads woven round the whole shard' }),
+      color(ctx, r, 'thorns.strandColor', 'Strand color'),
+      num(ctx, r, 'thorns.strandTint', 'Media color', 0, 1, { help: 'How much strands take on the colors of the photos and videos they pass' }),
+      num(ctx, r, 'thorns.count', 'Thorns', 0, MAX_THORNS, { int: true, help: 'Spikes from the core' }),
       num(ctx, r, 'thorns.length.0', 'Shortest', 0.1, 12),
       num(ctx, r, 'thorns.length.1', 'Longest', 0.1, 12),
       num(ctx, r, 'thorns.thickness', 'Thickness', 0.005, 0.5),
       num(ctx, r, 'thorns.curl', 'Curl', 0, 1),
       num(ctx, r, 'thorns.barbs', 'Barbs', 0, 1),
       num(ctx, r, 'thorns.roughness', 'Roughness', 0, 1),
-      color(ctx, r, 'thorns.color', 'Thorn colour'),
+      color(ctx, r, 'thorns.color', 'Thorn color'),
     ]),
     group('shard.atmosphere', 'Atmosphere', [
       color(ctx, r, 'atmosphere.background', 'Background'),

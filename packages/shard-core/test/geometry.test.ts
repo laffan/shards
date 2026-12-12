@@ -49,6 +49,34 @@ describe('generated geometry', () => {
     expect(windingAgreement(m)).toBeGreaterThan(0.99);
   });
 
+  it('shattered screens keep each piece of the picture where it was', () => {
+    const W = 2;
+    const H = 1.125;
+    const pane = shatterPane(11, 14, W, H);
+    // Unscattered, every vertex is at home, and its UV is its place in the pane.
+    const still = extrudeShards(pane.map((shard) => ({ shard, offset: [0, 0, 0], rotation: [0, 0, 0] })), W, H, 0.04, 5);
+    const n = still.positions.length / 3;
+    expect(still.home.length).toBe(n * 3);
+    expect(still.face.length).toBe(n);
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 3; k++) expect(still.positions[i * 3 + k]).toBeCloseTo(still.home[i * 3 + k], 6);
+      expect(still.home[i * 3]).toBeCloseTo((still.uvs[i * 2] - 0.5) * W, 6);
+      expect(still.home[i * 3 + 1]).toBeCloseTo((still.uvs[i * 2 + 1] - 0.5) * H, 6);
+    }
+    // Fronts face +z, backs −z, edges neither.
+    for (let i = 0; i < n; i++) {
+      const nz = still.normals[i * 3 + 2];
+      const f = still.face[i];
+      if (f === 1) expect(nz).toBeCloseTo(1, 6);
+      else if (f === -1) expect(nz).toBeCloseTo(-1, 6);
+      else expect(Math.abs(nz)).toBeLessThan(1e-6);
+    }
+    // Scattered, the home positions (and so the picture) stay the same.
+    const scattered = extrudeShards(pane.map((shard) => ({ shard, offset: [0.1, -0.05, 0.2], rotation: [0.2, 0.1, -0.1] })), W, H, 0.04, 5);
+    expect(scattered.home).toEqual(still.home);
+    expect(scattered.uvs).toEqual(still.uvs);
+  });
+
   it('is deterministic', () => {
     expect(shatterPane(42, 10, 1, 1)).toEqual(shatterPane(42, 10, 1, 1));
   });

@@ -27,7 +27,7 @@ import { renderLayers } from './ui/layers';
 import { openViewer } from './ui/viewer';
 import { ExportPanel } from './ui/export';
 import { NetworkOverlay } from './ui/network';
-import { renderLibrary, renderShards } from './ui/sidebar';
+import { renderLibrary, renderShards, updateLibraryProgress } from './ui/sidebar';
 
 const LAST_PROJECT = 'shards.lastProject';
 const RENDER_MODE = 'shards.renderMode';
@@ -112,6 +112,9 @@ export class App {
   // ── logging ──────────────────────────────────────────────────────────────
 
   private onLog(e: LogEvent): void {
+    // An import's progress belongs under its row in the library.
+    const task = e.progress?.task;
+    if (task?.startsWith('import:') && e.progress && !e.progress.done) this.session?.importProgress(task.slice(7), e.progress.step, e.progress.current, e.progress.total);
     this.console.add(e);
     if (!e.progress && (e.level === 'error' || e.level === 'warn')) this.flash(e.message, e.level);
   }
@@ -258,8 +261,21 @@ export class App {
     }
     localStorage.setItem(LAST_PROJECT, id);
     this.tempHidden.clear();
-    this.detachSession = this.session.on(() => this.onSessionChange());
     const s = this.session;
+    let progressFrame = 0;
+    const offChange = s.on(() => this.onSessionChange());
+    // Progress ticks often: it updates the library's bars in place, once a frame at most.
+    const offProgress = s.onProgress(() => {
+      progressFrame ||= requestAnimationFrame(() => {
+        progressFrame = 0;
+        updateLibraryProgress($('#library'), s);
+      });
+    });
+    this.detachSession = () => {
+      offChange();
+      offProgress();
+      cancelAnimationFrame(progressFrame);
+    };
     const last = localStorage.getItem(lastShardKey(id));
     const shard = s.index.shards.find((e) => e.id === last)?.id ?? s.index.default ?? s.index.shards[0]?.id ?? null;
     this.shardId = null;
@@ -554,12 +570,13 @@ export class App {
       this.log('warn', 'Open a project before adding files.');
       return;
     }
-    const entries = await this.guard(this.session.importPaths(paths));
-    if (!entries?.length) return;
-    // Dropped straight onto the shard: put them in it too.
+    // Dropped straight onto a shard: each file goes into it too, as it arrives.
     const over = (document.elementFromPoint(at.x, at.y) as HTMLElement | null)?.closest<HTMLElement>('[data-drop-shard]');
     const shard = over?.dataset.dropShard === 'current' ? this.shardId : over?.dataset.dropShard;
-    if (shard) await this.addToShard(shard, entries.map((e) => e.hash));
+    let adding = Promise.resolve();
+    const onEntry = shard ? (e: { hash: string }) => (adding = adding.then(() => this.addToShard(shard, [e.hash]))) : undefined;
+    await this.guard(this.session.importPaths(paths, onEntry));
+    await adding;
   }
 
   private async pickFiles(): Promise<void> {

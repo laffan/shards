@@ -318,6 +318,18 @@ async fn library_import(id: String, paths: Vec<String>) -> Res<Vec<projects::Lib
     .await
 }
 
+/// One file, by path, with its progress reported as task `import:<token>`:
+/// the webview shows a row for it as soon as it is dropped. Several run at
+/// once. None when the file is not a kind a shard can show (with a warning).
+#[tauri::command]
+async fn library_import_one(id: String, path: String, token: String) -> Res<Option<projects::LibraryEntry>> {
+    blocking(move || {
+        let _scope = events::scope(&id);
+        reported("files", projects::import_one(&id, &path, Some(&token)))
+    })
+    .await
+}
+
 /// One file's bytes (dropped from a browser, pasted): raw body, with the
 /// project in `x-project` and the file name, percent-encoded, in `x-name`.
 #[tauri::command]
@@ -582,6 +594,7 @@ pub fn run() {
             file_remove,
             file_list,
             library_import,
+            library_import_one,
             library_import_bytes,
             save_export,
             library_remove,

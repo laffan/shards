@@ -254,11 +254,74 @@ li:focus-within > .row-actions {
   color: var(--muted);
   font-size: 0.85em;
 }
-.lib-item.busy small {
-  color: var(--accent);
-}
 .lib-item.unanalysed small {
   color: var(--faint);
+}
+/* Import and analysis progress, under the file's name. */
+.lib-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 1px;
+  min-width: 0;
+}
+.lib-progress-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+.lib-progress-bar {
+  position: relative;
+  height: 3px;
+  max-width: 160px;
+  border-radius: 2px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+.lib-progress-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s ease-out;
+}
+.lib-progress.indeterminate .lib-progress-bar i {
+  width: 30%;
+  transition: none;
+  animation: lib-progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes lib-progress-slide {
+  from {
+    left: -30%;
+  }
+  to {
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-progress.indeterminate .lib-progress-bar i {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
+.lib-item.importing {
+  cursor: default;
+}
+.lib-item.importing .thumb {
+  opacity: 0.7;
+}
+.lib-item.failed small.error {
+  color: var(--danger, #e5484d);
+  white-space: normal;
+}
+.lib-actions.shown {
+  opacity: 1;
+  pointer-events: auto;
 }
 .mini-swatches {
   display: flex;

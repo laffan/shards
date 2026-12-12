@@ -19,7 +19,7 @@ describe('text', () => {
     expect(hashedEmbedding('same words')).toEqual(hashedEmbedding('same words'));
   });
 
-  it('reads colours named in a text', () => {
+  it('reads colors named in a text', () => {
     const p = colorWords('A grey morning over grey water, a red coat, and gold light on the hills.');
     expect(p[0]).toMatchObject({ name: 'grey', weight: 0.5 });
     expect(p.map((s) => s.name)).toEqual(['grey', 'gold', 'red']);

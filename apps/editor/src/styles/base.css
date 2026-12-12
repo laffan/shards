@@ -1,7 +1,7 @@
 /* Tokens, reset and shared controls.
  *
  * Each theme sets four seeds (--bg, --fg, --accent, --accent-ink) and a few
- * status colours; everything else is mixed from them, as in conspiracy, so
+ * status colors; everything else is mixed from them, as in conspiracy, so
  * the two themes stay in step. */
 
 :root {
@@ -446,7 +446,7 @@ input[type='range']::-moz-range-thumb {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
 }
 
-/* ── colour ────────────────────────────────────────────────────────────── */
+/* ── color ────────────────────────────────────────────────────────────── */
 
 input[type='color'] {
   flex: none;

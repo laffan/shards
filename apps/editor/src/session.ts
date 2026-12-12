@@ -31,7 +31,7 @@ import {
   parseAnalysis,
   parseGraph,
 } from '@shards/intake';
-import type { Backend, LibraryEntry, Project } from './backend/types';
+import { type Backend, type LibraryEntry, type Project, kindOf } from './backend/types';
 import { intakeHost } from './intake-host';
 
 export type Listener = () => void;
@@ -59,14 +59,43 @@ function slug(s: string): string {
   );
 }
 
+/** A file being imported: shown in the library from the moment it is dropped. */
+export interface ImportRow {
+  key: string;
+  name: string;
+  kind: LibraryEntry['kind'];
+  /** What is happening: Waiting, Reading, Re-encoding, Copying, or Failed. */
+  step: string;
+  /** 0–1, or null where it cannot be measured. */
+  progress: number | null;
+  error?: string;
+}
+
+/** Where a file's analysis has got to. */
+export interface AnalysisProgress {
+  /** The step under way, as `analyzeItem` names it, or `waiting`. */
+  step: string;
+  done: number;
+  total: number;
+}
+
+/** Imports that run at once: a long video does not hold up the photos dropped with it. */
+const IMPORTS_AT_ONCE = 2;
+/** Quick kinds first. */
+const IMPORT_ORDER: Record<LibraryEntry['kind'], number> = { text: 0, photo: 1, audio: 2, model: 3, video: 4 };
+
 export class Session {
   index: ShardIndex = { schema: INDEX_SCHEMA, shards: [] };
   readonly recipes = new Map<string, Recipe>();
   library: LibraryEntry[] = [];
   readonly analyses = new Map<string, Analysis>();
   graph: Graph | null = null;
-  /** Hashes being analysed now. */
+  /** Hashes being analysed now, or waiting their turn. */
   readonly analysing = new Set<string>();
+  /** Progress of each analysis in `analysing`. */
+  readonly analysisProgress = new Map<string, AnalysisProgress>();
+  /** Files being imported, in the order they were dropped. */
+  readonly imports = new Map<string, ImportRow>();
   /** Folder URL the loopback server serves the project at. */
   base = '';
 
@@ -74,6 +103,9 @@ export class Session {
   private redo = new Map<string, Recipe[]>();
   private saveTimers = new Map<string, number>();
   private listeners = new Set<Listener>();
+  private analysisQueue: { file: LibraryEntry; done: () => void }[] = [];
+  private analysisRunner: Promise<void> | null = null;
+  private importSeq = 0;
 
   private constructor(
     readonly backend: Backend,
@@ -95,6 +127,18 @@ export class Session {
 
   private changed(): void {
     for (const fn of this.listeners) fn();
+  }
+
+  private progressListeners = new Set<Listener>();
+
+  /** Progress of imports and analyses only: cheap to follow, and frequent. */
+  onProgress(fn: Listener): () => void {
+    this.progressListeners.add(fn);
+    return () => this.progressListeners.delete(fn);
+  }
+
+  private progressed(): void {
+    for (const fn of this.progressListeners) fn();
   }
 
   /** A URL for a file in the project (relative to its root). */
@@ -288,31 +332,85 @@ export class Session {
 
   // ── library ──────────────────────────────────────────────────────────────
 
-  async importFiles(files: File[]): Promise<LibraryEntry[]> {
-    const out: LibraryEntry[] = [];
-    for (const f of files) {
-      try {
-        out.push(await this.backend.importFile(this.project.id, f));
-      } catch (e) {
-        this.log('error', `${f.name}: ${e instanceof Error ? e.message : e}`);
+  /** Files from a browser drop or file picker. */
+  importFiles(files: File[], onEntry?: (entry: LibraryEntry) => void): Promise<LibraryEntry[]> {
+    return this.importAll(
+      files.map((f) => ({ name: f.name, run: () => this.backend.importFile(this.project.id, f) })),
+      onEntry,
+    );
+  }
+
+  /** Files dropped on the app window, by path. */
+  importPaths(paths: string[], onEntry?: (entry: LibraryEntry) => void): Promise<LibraryEntry[]> {
+    return this.importAll(
+      paths.map((p) => ({ name: p.split(/[\\/]/).pop() || p, run: (token: string) => this.backend.importPath(this.project.id, p, token) })),
+      onEntry,
+    );
+  }
+
+  /**
+   * Show a row for every file at once, then import them a few at a time,
+   * quick kinds first. Each finished file replaces its row in the library and
+   * is passed to `onEntry`; analysis follows if it is turned on.
+   */
+  private async importAll(jobs: { name: string; run: (token: string) => Promise<LibraryEntry | null> }[], onEntry?: (entry: LibraryEntry) => void): Promise<LibraryEntry[]> {
+    const rows: { row: ImportRow; run: (token: string) => Promise<LibraryEntry | null> }[] = [];
+    for (const job of jobs) {
+      const kind = kindOf(job.name);
+      if (!kind) {
+        this.log('warn', `Skipped ${job.name}: a shard cannot show this kind of file`);
+        continue;
       }
+      const row: ImportRow = { key: `i${++this.importSeq}-${Date.now().toString(36)}`, name: job.name, kind, step: 'Waiting', progress: null };
+      this.imports.set(row.key, row);
+      rows.push({ row, run: job.run });
     }
-    await this.afterImport(out);
-    return out;
-  }
-
-  async importPaths(paths: string[]): Promise<LibraryEntry[]> {
-    const out = await this.backend.importPaths(this.project.id, paths);
-    await this.afterImport(out);
-    return out;
-  }
-
-  private async afterImport(entries: LibraryEntry[]): Promise<void> {
-    const text = await this.backend.readText(this.project.id, 'library/index.json');
-    this.library = text ? JSON.parse(text).files ?? [] : this.library;
+    if (!rows.length) return [];
     this.changed();
-    const settings = await this.backend.getSettings();
-    if (settings.ai.autoAnalyze && entries.length) void this.analyze(entries.map((e) => e.hash));
+    const queue = [...rows].sort((a, b) => IMPORT_ORDER[a.row.kind] - IMPORT_ORDER[b.row.kind]);
+    const out: LibraryEntry[] = [];
+    const analyze = (await this.backend.getSettings().catch(() => null))?.ai.autoAnalyze ?? false;
+    const worker = async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) {
+        const { row } = job;
+        row.step = 'Reading';
+        this.progressed();
+        try {
+          const entry = await job.run(row.key);
+          this.imports.delete(row.key);
+          if (entry) {
+            if (!this.library.some((f) => f.hash === entry.hash)) this.library = [...this.library, entry];
+            out.push(entry);
+            if (analyze && !this.analyses.has(entry.hash)) void this.analyze([entry.hash]);
+            onEntry?.(entry);
+          }
+        } catch (e) {
+          row.step = 'Failed';
+          row.progress = null;
+          row.error = e instanceof Error ? e.message : String(e);
+          this.log('error', `${row.name}: ${row.error}`);
+          // The row stays a while so the failure is seen where the file was.
+          setTimeout(() => this.dismissImport(row.key), 12000);
+        }
+        this.changed();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(IMPORTS_AT_ONCE, queue.length) }, worker));
+    return out;
+  }
+
+  /** Progress from the backend for task `import:<key>`. */
+  importProgress(key: string, step: string | undefined, current: number, total: number): void {
+    const row = this.imports.get(key);
+    if (!row || row.step === 'Failed') return;
+    if (step) row.step = step;
+    row.progress = total > 0 ? Math.min(1, current / total) : null;
+    this.progressed();
+  }
+
+  /** Take a failed import's row away. */
+  dismissImport(key: string): void {
+    if (this.imports.delete(key)) this.changed();
   }
 
   /** The asset keys in a recipe that point at a library file (by hash, or by path for assets saved without one). */
@@ -375,28 +473,54 @@ export class Session {
     return changed;
   }
 
-  /** Analyse library files (all AI steps their settings allow), then rebuild the graph. */
+  /**
+   * Analyse library files (all AI steps their settings allow), one at a time,
+   * then rebuild the graph once the queue is empty. Resolves when these files
+   * are done.
+   */
   async analyze(hashes: string[], options: { force?: boolean } = {}): Promise<void> {
     const todo = this.library.filter((f) => hashes.includes(f.hash) && !this.analysing.has(f.hash) && (options.force || !this.analyses.has(f.hash)));
     if (!todo.length) return;
-    for (const f of todo) this.analysing.add(f.hash);
+    const finished = todo.map(
+      (file) =>
+        new Promise<void>((done) => {
+          this.analysing.add(file.hash);
+          this.analysisProgress.set(file.hash, { step: 'waiting', done: 0, total: 0 });
+          this.analysisQueue.push({ file, done });
+        }),
+    );
     this.changed();
-    const secrets = await this.backend.secretStatus();
-    const settings = await this.backend.getSettings();
-    const hasKey = (feature: string) => {
-      const p = settings.ai.features[feature]?.provider;
-      return p === 'local' || (p === 'anthropic' && secrets.anthropic) || (p === 'openai' && secrets.openai);
-    };
-    const ai = {
-      text: hasKey('analysis.text'),
-      vision: hasKey('analysis.vision'),
-      transcription: hasKey('transcription'),
-      embedding: hasKey('embedding'),
-    };
-    for (const f of todo) {
+    this.analysisRunner ??= this.runAnalyses().finally(() => (this.analysisRunner = null));
+    await Promise.all(finished);
+  }
+
+  private async runAnalyses(): Promise<void> {
+    for (let job = this.analysisQueue.shift(); job; job = this.analysisQueue.shift()) {
+      const f = job.file;
       try {
+        if (!this.library.some((x) => x.hash === f.hash)) continue;
+        const secrets = await this.backend.secretStatus();
+        const settings = await this.backend.getSettings();
+        const hasKey = (feature: string) => {
+          const p = settings.ai.features[feature]?.provider;
+          return p === 'local' || (p === 'anthropic' && secrets.anthropic) || (p === 'openai' && secrets.openai);
+        };
+        const ai = {
+          text: hasKey('analysis.text'),
+          vision: hasKey('analysis.vision'),
+          transcription: hasKey('transcription'),
+          embedding: hasKey('embedding'),
+        };
         const host = intakeHost(this.backend, this.project.id, f, this.url(f.path), this.log);
-        const analysis = await analyzeItem(host, { hash: f.hash, kind: f.kind, name: f.name }, { ai, previous: this.analyses.get(f.hash) });
+        const analysis = await analyzeItem(host, { hash: f.hash, kind: f.kind, name: f.name }, {
+          ai,
+          previous: this.analyses.get(f.hash),
+          onProgress: (p) => {
+            this.analysisProgress.set(f.hash, p);
+            this.progressed();
+          },
+        });
+        if (!this.library.some((x) => x.hash === f.hash)) continue;
         this.analyses.set(f.hash, analysis);
         await this.backend.writeText(this.project.id, analysisPath(f.hash), JSON.stringify(analysis, null, 2) + '\n');
         const cost = analysis.steps.reduce((s, x) => s + (x.costUsd ?? 0), 0);
@@ -405,7 +529,9 @@ export class Session {
         this.log('error', `${f.name}: analysis failed: ${e instanceof Error ? e.message : e}`);
       } finally {
         this.analysing.delete(f.hash);
+        this.analysisProgress.delete(f.hash);
         this.changed();
+        job.done();
       }
     }
     await this.rebuildGraph();

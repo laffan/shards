@@ -27,7 +27,7 @@ export interface LoadedPhoto {
   /** A small copy of the pixels, for palette and composites. */
   width: number;
   height: number;
-  /** The image's most characteristic colour (linear), for strands; null if it cannot be read. */
+  /** The image's most characteristic color (linear), for strands; null if it cannot be read. */
   color: RGB | null;
 }
 export interface LoadedText {
@@ -47,7 +47,7 @@ export interface LoadedVideo {
   /** The element the atlas was sampled from; players make their own from its `src`. */
   element: HTMLVideoElement;
   duration: number;
-  /** The clip's most characteristic colour (linear), for strands. */
+  /** The clip's most characteristic color (linear), for strands. */
   color: RGB | null;
   /**
    * Frames of the atlas sampled so far. The atlas starts as the first frame
@@ -284,8 +284,8 @@ async function loadVideo(src: string, progress: LoadProgress | undefined, update
 }
 
 /**
- * An image's most characteristic colour: the strongest hue (by saturation ×
- * brightness over a small copy), or its mean where it has hardly any colour.
+ * An image's most characteristic color: the strongest hue (by saturation ×
+ * brightness over a small copy), or its mean where it has hardly any color.
  * Linear RGB. Null where the pixels cannot be read (a cross-origin image).
  */
 export function keyColor(image: CanvasImageSource): RGB | null {
@@ -301,7 +301,7 @@ export function keyColor(image: CanvasImageSource): RGB | null {
     let mr = 0;
     let mg = 0;
     let mb = 0;
-    let colourful = 0;
+    let colorful = 0;
     for (let i = 0; i < data.length; i += 4) {
       const r = data[i] / 255;
       const g = data[i + 1] / 255;
@@ -322,12 +322,12 @@ export function keyColor(image: CanvasImageSource): RGB | null {
       bin.r += r * w;
       bin.g += g * w;
       bin.b += b * w;
-      colourful += w;
+      colorful += w;
     }
     const count = data.length / 4;
     const best = bins.reduce((a, b) => (b.w > a.w ? b : a));
-    const pick: RGB = colourful / count > 0.025 && best.w > 0 ? [best.r / best.w, best.g / best.w, best.b / best.w] : [mr / count, mg / count, mb / count];
-    // Strands are thin: lift dark colours so they still read.
+    const pick: RGB = colorful / count > 0.025 && best.w > 0 ? [best.r / best.w, best.g / best.w, best.b / best.w] : [mr / count, mg / count, mb / count];
+    // Strands are thin: lift dark colors so they still read.
     const lift = Math.max(...pick) < 0.35 ? 0.35 / Math.max(0.05, Math.max(...pick)) : 1;
     const c = new Color().setRGB(pick[0] * lift, pick[1] * lift, pick[2] * lift, SRGBColorSpace);
     return [c.r, c.g, c.b];

@@ -18,7 +18,7 @@ const TAU = Math.PI * 2;
 
 /** 0..1, the range of every slider-like amount. */
 export const Unit = z.number().min(0).max(1);
-export const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour is #rrggbb');
+export const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a color is #rrggbb');
 export const Id = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, 'ids are letters, digits, - and _, at most 64 characters');
@@ -155,7 +155,7 @@ export const Link = z.object({
 });
 export type Link = z.infer<typeof Link>;
 
-/** One extra coloured light in the core, beside its own. */
+/** One extra colored light in the core, beside its own. */
 export const CoreLight = z.object({
   color: Color,
   /** Relative to the core's own light (1 is as bright). */
@@ -171,7 +171,7 @@ export const Core = z.object({
   color: Color.default('#ffd2a1'),
   /** Brightness of the light the core emits (drives bloom). */
   intensity: z.number().min(0).max(40).default(6),
-  /** Extra coloured lights, at most six; the corona takes on their colours. */
+  /** Extra colored lights, at most six; the corona takes on their colors. */
   lights: z.array(CoreLight).max(6).default([]),
   /** How empty the centre reads: 0 a solid glow, 1 a black hole ringed with light. */
   void: Unit.default(0.82),
@@ -182,9 +182,19 @@ export const Core = z.object({
 });
 export type Core = z.infer<typeof Core>;
 
+/**
+ * A whole number kept within [min, max]. Older recipes allowed more strands
+ * and thorns: their values are brought into range rather than refused.
+ */
+const clampedInt = (min: number, max: number) => z.number().transform((v) => Math.round(Math.min(max, Math.max(min, v))));
+
+/** Most strands, and most thorns, a shard has. */
+export const MAX_STRANDS = 40;
+export const MAX_THORNS = 40;
+
 export const Thorns = z.object({
-  /** None by default: strands alone bind the shard. */
-  count: z.number().int().min(0).max(600).default(0),
+  /** A few by default. */
+  count: clampedInt(0, MAX_THORNS).default(5),
   /** In core radii. */
   length: z
     .tuple([z.number().positive(), z.number().positive()])
@@ -198,9 +208,9 @@ export const Thorns = z.object({
   roughness: Unit.default(0.28),
   color: Color.default('#1a1412'),
   /** Long fine threads that weave round the whole shard, through its items. */
-  strands: z.number().int().min(0).max(400).default(20),
+  strands: clampedInt(0, MAX_STRANDS).default(5),
   strandColor: Color.default('#a08f78'),
-  /** How far strands take on the colours of the photos and videos they pass through, 0..1. */
+  /** How far strands take on the colors of the photos and videos they pass through, 0..1. */
   strandTint: Unit.default(0.6),
 });
 export type Thorns = z.infer<typeof Thorns>;
@@ -213,7 +223,7 @@ export const Atmosphere = z.object({
   /** Strength of the dim studio environment the glossy surfaces reflect. */
   reflections: Unit.default(0.35),
   /**
-   * Motion of its own: strands sway, dust floats, coloured lights circle.
+   * Motion of its own: strands sway, dust floats, colored lights circle.
    * 0 holds everything still, so the shard changes only with the camera.
    */
   drift: Unit.default(0.5),

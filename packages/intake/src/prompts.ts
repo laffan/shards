@@ -22,7 +22,7 @@ export type Part =
 
 /** The AI features a model is assigned to in Settings → AI. */
 export const FEATURES = [
-  { id: 'analysis.text', label: 'Text analysis', needs: 'text', help: 'Texts and transcripts: names, colours, mood, moments.' },
+  { id: 'analysis.text', label: 'Text analysis', needs: 'text', help: 'Texts and transcripts: names, colors, mood, moments.' },
   { id: 'analysis.vision', label: 'Image analysis', needs: 'vision', help: 'Photos, video frames and renders of 3D models.' },
   { id: 'transcription', label: 'Transcription', needs: 'audio', help: 'Speech in audio and video, with timestamps where the model gives them.' },
   { id: 'embedding', label: 'Embeddings', needs: 'embedding', help: 'Vectors for similarity between items.' },
@@ -67,10 +67,10 @@ export const ANALYSIS_OUTPUT_SCHEMA: Record<string, unknown> = obj({
   palette: arr(
     obj({
       color: str('#rrggbb'),
-      weight: num('0 to 1: share of the item this colour covers or how strongly the text evokes it.'),
-      name: str('A short name for the colour, e.g. "lunar grey".'),
+      weight: num('0 to 1: share of the item this color covers or how strongly the text evokes it.'),
+      name: str('A short name for the color, e.g. "lunar grey".'),
     }),
-    'Three to eight colours: those that dominate the image, or that a text names or evokes.',
+    'Three to eight colors: those that dominate the image, or that a text names or evokes.',
   ),
   mood: obj({
     valence: num('-1 (unpleasant) to 1 (pleasant).'),
@@ -91,13 +91,13 @@ export const ANALYSIS_OUTPUT_SCHEMA: Record<string, unknown> = obj({
   ),
 });
 
-const SYSTEM = `You analyse one piece of a personal collection of memories. Each piece is a text, a photograph, a 3D model, a sound recording or a video. Your description is used to find connections between pieces (shared people, places, colours, moods) and to arrange them, so be concrete and literal.
+const SYSTEM = `You analyse one piece of a personal collection of memories. Each piece is a text, a photograph, a 3D model, a sound recording or a video. Your description is used to find connections between pieces (shared people, places, colors, moods) and to arrange them, so be concrete and literal.
 
 Rules:
 - Report what the material shows or says. Do not invent details.
 - Never identify a person from their face or body. Name a person only when the material itself names them: a caption, visible text, spoken words, or the file name.
 - Name a place only when landmarks, signs, captions or speech support it; lower the salience when you are unsure.
-- Colours are hex values. For images, the colours that cover the most area. For text and speech, colours named or strongly evoked.
+- Colors are hex values. For images, the colors that cover the most area. For text and speech, colors named or strongly evoked.
 - Moments ("timestamps") use seconds taken from the frame times or transcript times you are given.
 - Use English for the summary, themes and tags. Keep names in the language the material uses.`;
 
@@ -150,7 +150,7 @@ export function modelRequest(info: ItemInfo, views: Part[]): StructuredRequest {
       ...views,
       {
         type: 'text',
-        text: `${header(info, `${views.length} renders of one 3D model, from different angles on a transparent background.`)} Describe the object: what it is, its materials, colours and the themes it suggests.`,
+        text: `${header(info, `${views.length} renders of one 3D model, from different angles on a transparent background.`)} Describe the object: what it is, its materials, colors and the themes it suggests.`,
       },
     ],
   };

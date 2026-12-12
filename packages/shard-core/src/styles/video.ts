@@ -11,14 +11,11 @@ import {
   abs,
   attribute,
   cameraPosition,
-  clamp,
-  cross,
   dot,
   float,
   floor,
   fract,
   luminance,
-  max,
   mix,
   modelWorldMatrix,
   mx_fractal_noise_float,
@@ -31,6 +28,7 @@ import {
   sin,
   smoothstep,
   step,
+  uv,
   vec2,
   vec3,
   vec4,
@@ -62,97 +60,108 @@ function clip(ctx: StyleContext): ImageSource {
 
 const hash = (p: TSLNode) => fract(sin(p.mul(127.1).add(311.7)).mul(43758.5453));
 
-// ── Glass shards ──────────────────────────────────────────────────────────
+// ── Shattered screen ──────────────────────────────────────────────────────
+
+/** How far toward their places in the unbroken screen the pieces go when gathered. */
+const GATHER = 0.7;
 
 /**
- * The frame is projected from the core outward, through a pane of glass that
- * has broken into shards. Each shard is real glass (transmission, IOR,
- * frost); the projection lights it from inside, brighter where it is frosted.
- * The shards turn a little on their own centres as the camera moves.
+ * A screen that has shattered. The picture belongs to the pane: each shard
+ * shows the part of the frame that was there before the break, upright and
+ * at the video's own aspect, lit from within like a screen (dimly from
+ * behind). The shards hang a little apart, pushed out from where the screen
+ * broke and tilted a little, and sway with the camera; hovering over the
+ * item or flying to it draws them back together (`iu.gather`).
  */
 const glass: StyleModule = {
   spec: styleSpec('video.glass')!,
   rebuildOnDistortion: true,
+  gathers: true,
   source: clip,
   create(ctx, image) {
     const { R, shared, iu } = ctx;
     const dist = ctx.item.distortion;
+    const spread = num(ctx.params.spread, 0.45);
     const [W, H] = imageSize(ctx, image.aspect, 1.9);
     const count = Math.round(num(ctx.params.shards, 14) * (0.6 + dist * 0.9));
     const pane = shatterPane(mixSeed(ctx.seed, 'pane'), count, W, H);
     const rng = createRng(mixSeed(ctx.seed, 'scatter'));
+    // How broken apart, 0..1: the spread, more of it the more shattered.
+    const burst = spread * (0.35 + dist * 0.65);
+    const size = Math.max(W, H);
     const placed = pane.map((shard) => {
-      const out = Math.hypot(shard.centroid[0] / W, shard.centroid[1] / H);
+      const [cx, cy] = shard.centroid;
+      const out = Math.hypot(cx / W, cy / H);
+      const away = Math.hypot(cx, cy) || 1;
+      // Outward from the middle, further for the outer pieces, and a little off the plane.
+      const push = burst * size * (0.05 + out * 0.35) * rng.range(0.6, 1.2);
       return {
         shard,
-        offset: [
-          shard.centroid[0] * dist * rng.range(0.1, 0.5),
-          shard.centroid[1] * dist * rng.range(0.1, 0.5),
-          rng.range(-1, 1) * dist * R * 0.9 + out * dist * R * 0.6,
-        ] as [number, number, number],
-        rotation: [rng.range(-0.6, 0.6) * dist, rng.range(-0.6, 0.6) * dist, rng.range(-0.3, 0.3) * dist] as [number, number, number],
+        offset: [(cx / away) * push, (cy / away) * push, (rng.range(-1, 1) * 0.35 + out * 0.3) * burst * R] as [number, number, number],
+        rotation: [rng.range(-0.35, 0.35) * burst, rng.range(-0.35, 0.35) * burst, rng.range(-0.15, 0.15) * burst] as [number, number, number],
       };
     });
     const thickness = num(ctx.params.thickness, 0.06) * R;
     const arrays = extrudeShards(placed, W, H, thickness, mixSeed(ctx.seed, 'edges'));
     const geometry = toBufferGeometry(arrays);
     geometry.setAttribute('shard', new BufferAttribute(new Float32Array(arrays.shard), 4));
+    geometry.setAttribute('home', new BufferAttribute(new Float32Array(arrays.home), 3));
+    geometry.setAttribute('face', new BufferAttribute(new Float32Array(arrays.face), 1));
 
     const tint = new Color(str(ctx.params.tint, '#dfeef0'));
+    const glassTint = vec3(tint.r, tint.g, tint.b);
     const frost = num(ctx.params.roughness, 0.12);
-    const spread = num(ctx.params.throw, 0.9);
+    const glow = num(ctx.params.glow, 1);
     const material = new MeshPhysicalNodeMaterial({
-      color: tint,
+      color: new Color(0x050506),
       metalness: 0,
-      roughness: frost,
-      transmission: 1,
-      thickness: thickness * 2,
-      ior: num(ctx.params.ior, 1.45),
+      roughness: 0.18 + frost * 0.6,
+      // A little gloss on the glass, not enough to wash the picture out.
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.08 + frost * 0.45,
       side: FrontSide,
-      specularIntensity: 1,
+      specularIntensity: 0.5,
     });
     const shard = attribute('shard', 'vec4');
+    const home = attribute('home', 'vec3');
+    const face = attribute('face', 'float');
+    const loose = float(1).sub(iu.gather);
     const d = drive(shared, iu);
     material.positionNode = Fn(() => {
-      // Each shard turns about its own centre with the camera.
+      // Each shard sways about its own centre with the camera, less when gathered.
       const centre = shard.xyz;
       const r = shard.w.sub(0.5).mul(2);
-      const angles = vec3(sin(d.x.mul(1.7).add(r.mul(5))), sin(d.y.mul(1.3).add(r.mul(9))), sin(d.z.mul(1.1).add(r.mul(3))))
-        .mul(iu.distortion)
-        .mul(0.35);
+      const sway = iu.distortion.mul(0.1 + spread * 0.3).mul(loose);
+      const angles = vec3(sin(d.x.mul(1.7).add(r.mul(5))), sin(d.y.mul(1.3).add(r.mul(9))), sin(d.z.mul(1.1).add(r.mul(3)))).mul(sway);
       const turned = rotate(positionLocal.sub(centre), angles).add(centre);
-      const drift = normalize(centre.add(vec3(0, 0, 1e-3))).mul(r.mul(d.x.add(d.y)).mul(iu.distortion).mul(R * 0.15));
-      return pullOnly(shared, turned.add(drift));
+      const drift = normalize(centre.add(vec3(0, 0, 1e-3))).mul(r.mul(d.x.add(d.y)).mul(sway).mul(R * 0.25));
+      // Gathering: back toward its place in the unbroken screen.
+      return pullOnly(shared, mix(turned.add(drift), home, iu.gather.mul(GATHER)));
     })();
     material.normalNode = facetNormal();
 
-    // The projector: at the core, pointing at the pane.
-    const centreWorld = modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz;
-    const forward = normalize(centreWorld);
-    const right = normalize(cross(vec3(0, 1, 0), forward).add(vec3(1e-4, 0, 0)));
-    const up = cross(forward, right);
-    const depth = max(dot(positionWorld, forward), shared.coreRadius.mul(0.5));
-    const reach = ctx.item.placement.radius * R;
-    const projected = vec2(dot(positionWorld, right).div(W * spread), dot(positionWorld, up).div(H * spread))
-      .mul(reach)
-      .div(depth)
-      .add(0.5);
-    const p = pixelateUV(warpUV(projected, shared, iu), shared, iu);
-    const inside = step(0, p.x).mul(step(p.x, 1)).mul(step(0, p.y)).mul(step(p.y, 1));
-    const frame = image.sample(p).rgb.mul(inside);
-    // Frosted glass catches the projection; clear glass mostly lets it pass.
-    const catchLight = float(0.3 + frost * 1.4);
-    const falloff = clamp(pow(shared.coreRadius.mul(2.4).div(max(length3(positionWorld), shared.coreRadius)), 2), 0, 1.5);
-    const edges = attribute('extra', 'vec2').x;
+    // The picture: the pane's own UV, barely warped, so the pieces still make one frame.
+    const warp = loose.mul(0.3);
+    const p = pixelateUV(warpUV(uv(), shared, iu, warp, W / H), shared, iu, W / H);
+    const frame = image.sample(p).rgb;
+    const front = step(0.5, face);
+    const back = step(0.5, face.negate());
+    const edge = float(1).sub(front).sub(back);
     const toEye = normalize(cameraPosition.sub(positionWorld));
+    const forward = normalize(modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz);
     const glint = pow(float(1).sub(saturate(abs(dot(toEye, forward)))), 3).mul(0.15);
+    const edgeLight = glassTint
+      .mul(frame.mul(0.35).add(0.05))
+      .add(vec3(shared.coreColor).mul(glint.add(0.12)).mul(shared.coreIntensity.mul(0.04)));
     material.emissiveNode = frame
-      .mul(vec3(tint.r, tint.g, tint.b))
-      .mul(catchLight)
-      .mul(shared.coreIntensity.mul(0.05))
-      .mul(falloff)
-      .add(vec3(shared.coreColor).mul(edges.mul(0.35).add(glint)).mul(shared.coreIntensity.mul(0.04)));
-    material.colorNode = mix(vec3(tint.r, tint.g, tint.b), frame.add(vec3(tint.r, tint.g, tint.b).mul(0.4)), 0.5);
+      .mul(glow * 1.3)
+      .mul(front)
+      .add(frame.mul(glow * 0.22).mul(back))
+      .add(edgeLight.mul(edge));
+    // The screen is black where the picture is dark; the broken edges are glass.
+    material.colorNode = mix(frame.mul(0.06).add(0.012), glassTint.mul(0.55), edge);
+    // Flat, the picture itself: bright in front, dim behind, glass at the edges.
+    material.userData.flatColor = frame.mul(front.add(back.mul(0.3))).add(glassTint.mul(0.55).mul(edge));
 
     const mesh = new Mesh(geometry, material);
     mesh.castShadow = false;
@@ -160,8 +169,6 @@ const glass: StyleModule = {
     return { object: mesh, dispose: () => (geometry.dispose(), material.dispose()) };
   },
 };
-
-const length3 = (v: TSLNode) => v.length();
 
 // ── Distressed projection ───────────────────────────────────────────────────
 
@@ -210,6 +217,7 @@ function filmDamage(ctx: StyleContext, image: ImageSource): (uv: TSLNode) => TSL
 const distressed: StyleModule = {
   spec: styleSpec('video.distressed')!,
   rebuildOnDistortion: true,
+  gathers: true,
   source: clip,
   create(ctx, image) {
     const dist = ctx.item.distortion;

@@ -7,12 +7,19 @@ import { RECIPE_SCHEMA, addItem, parseRecipe, playbackOf } from '../src/recipe';
 const base = { schema: RECIPE_SCHEMA, id: 'demo', seed: 42 };
 
 describe('defaults', () => {
-  it('has no thorns, a few strands, drift and no extra lights', () => {
+  it('has a few thorns, a few strands, drift and no extra lights', () => {
     const r = parseRecipe(base);
-    expect(r.thorns.count).toBe(0);
-    expect(r.thorns.strands).toBeGreaterThan(0);
+    expect(r.thorns.count).toBe(5);
+    expect(r.thorns.strands).toBe(5);
     expect(r.atmosphere.drift).toBeGreaterThan(0);
     expect(r.core.lights).toEqual([]);
+  });
+
+  it('brings strand and thorn counts from older recipes into range', () => {
+    const r = parseRecipe({ ...base, thorns: { count: 600, strands: 120 } });
+    expect(r.thorns.count).toBe(40);
+    expect(r.thorns.strands).toBe(40);
+    expect(parseRecipe({ ...base, thorns: { count: -3, strands: 7.4 } }).thorns).toMatchObject({ count: 0, strands: 7 });
   });
 
   it('plays video and sound now and then by default', () => {
@@ -47,7 +54,7 @@ describe('strands', () => {
     expect(buildStrands(recipe, items, links)).toEqual(buildStrands(recipe, items, links));
   });
 
-  it('carry a colour (and a sway weight) for every vertex', () => {
+  it('carry a color (and a sway weight) for every vertex', () => {
     const s = buildStrands(recipe, items, links);
     const vertices = s.positions.length / 3;
     expect(vertices).toBeGreaterThan(0);
@@ -57,7 +64,7 @@ describe('strands', () => {
       expect(free).toBeGreaterThanOrEqual(0);
       expect(free).toBeLessThanOrEqual(1);
     }
-    // The first item's strand takes its colour somewhere.
+    // The first item's strand takes its color somewhere.
     let tinted = 0;
     for (let i = 0; i < vertices; i++) if (s.colors[i * 4 + 3] > 0.5 && s.colors[i * 4] > 0.8) tinted++;
     expect(tinted).toBeGreaterThan(0);

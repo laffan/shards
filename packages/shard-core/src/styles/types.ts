@@ -50,6 +50,8 @@ export interface StyleModule {
   spec: StyleSpec;
   /** Whether `distortion` changes generated geometry (else it is a uniform only). */
   rebuildOnDistortion: boolean;
+  /** Whether its pieces draw together on hover and when the camera is on it (reads `iu.gather`). */
+  gathers?: boolean;
   /**
    * The item's own image, before any bleed: what it looks like when it bleeds
    * into another item, and what a bleed composite starts from.

@@ -7,7 +7,7 @@
  */
 import type { Analysis } from '@shards/intake';
 import type { LibraryEntry } from '../backend/types';
-import type { Session } from '../session';
+import type { AnalysisProgress, ImportRow, Session } from '../session';
 import { clear, h, iconButton } from './dom';
 import { type IconName, icon } from './icons';
 import { openMenu } from './menu';
@@ -28,6 +28,76 @@ export interface SidebarContext {
 }
 
 const KIND_ICON: Record<LibraryEntry['kind'], IconName> = { text: 'text', photo: 'photo', video: 'video', audio: 'audio', model: 'model' };
+
+/** What each analysis step is called in the library. */
+const STEP_LABEL: Record<string, string> = {
+  waiting: 'Waiting to analyse',
+  'read text': 'Reading',
+  palette: 'Reading colors',
+  'encode image': 'Preparing',
+  'render views': 'Rendering views',
+  duration: 'Opening',
+  'sample frames': 'Sampling frames',
+  'decode sound': 'Decoding sound',
+  'analysis.text': 'Describing',
+  'analysis.vision': 'Describing',
+  embedding: 'Indexing',
+};
+
+function stepLabel(p: AnalysisProgress): string {
+  const piece = /^transcription(?: (\d+\/\d+))?$/.exec(p.step);
+  if (piece) return piece[1] ? `Transcribing ${piece[1]}` : 'Transcribing';
+  return STEP_LABEL[p.step] ?? p.step;
+}
+
+/** A progress line: label and bar. `fraction` null draws a bar that only moves. */
+function progressLine(key: string, label: string, fraction: number | null): HTMLElement {
+  const line = h('span', { class: 'lib-progress', 'data-progress': key }, h('span', { class: 'lib-progress-label' }), h('span', { class: 'lib-progress-bar' }, h('i')));
+  setProgress(line, label, fraction);
+  return line;
+}
+
+function setProgress(line: HTMLElement, label: string, fraction: number | null): void {
+  const text = fraction === null ? label : `${label} · ${Math.round(fraction * 100)}%`;
+  const labelEl = line.querySelector<HTMLElement>('.lib-progress-label')!;
+  if (labelEl.textContent !== text) labelEl.textContent = text;
+  line.classList.toggle('indeterminate', fraction === null);
+  line.querySelector<HTMLElement>('.lib-progress-bar i')!.style.width = fraction === null ? '' : `${Math.max(2, fraction * 100)}%`;
+}
+
+function analysisFraction(p: AnalysisProgress): number | null {
+  return p.total > 0 ? p.done / p.total : null;
+}
+
+function importRow(row: ImportRow, ctx: SidebarContext): HTMLElement {
+  const failed = row.step === 'Failed';
+  return h(
+    'li',
+    { class: `lib-item importing${failed ? ' failed' : ''}`, title: row.error ?? row.name, 'aria-busy': failed ? null : 'true' },
+    h('div', { class: `thumb ${row.kind}` }, icon(KIND_ICON[row.kind])),
+    h(
+      'div',
+      { class: 'meta' },
+      h('span', { class: 'name-row' }, h('span', { class: 'name' }, row.name)),
+      failed ? h('small', { class: 'error' }, `Not imported: ${row.error ?? 'failed'}`) : progressLine(`import:${row.key}`, row.step, row.progress),
+    ),
+    failed ? h('div', { class: 'lib-actions shown' }, iconButton('close', 'Dismiss', () => ctx.session.dismissImport(row.key), { class: 'small' })) : null,
+  );
+}
+
+/** Bring every progress line in the library up to date, without redrawing it. */
+export function updateLibraryProgress(root: HTMLElement, session: Session): void {
+  for (const line of root.querySelectorAll<HTMLElement>('[data-progress]')) {
+    const key = line.dataset.progress!;
+    if (key.startsWith('import:')) {
+      const row = session.imports.get(key.slice(7));
+      if (row && row.step !== 'Failed') setProgress(line, row.step, row.progress);
+    } else if (key.startsWith('analysis:')) {
+      const p = session.analysisProgress.get(key.slice(9));
+      if (p) setProgress(line, stepLabel(p), analysisFraction(p));
+    }
+  }
+}
 
 function size(n: number): string {
   return n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n > 1e3 ? `${Math.round(n / 1e3)} KB` : `${n} B`;
@@ -111,7 +181,8 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
         'div',
         { class: 'meta' },
         h('span', { class: 'name-row' }, h('span', { class: 'name' }, f.name)),
-        h('small', {}, `${f.kind} · ${size(f.size)}${busy ? ' · analysing…' : a ? '' : ' · not analysed'}`),
+        h('small', {}, `${f.kind} · ${size(f.size)}${busy || a ? '' : ' · not analysed'}`),
+        busy ? progressLine(`analysis:${f.hash}`, stepLabel(s.analysisProgress.get(f.hash) ?? { step: 'waiting', done: 0, total: 0 }), analysisFraction(s.analysisProgress.get(f.hash) ?? { step: 'waiting', done: 0, total: 0 })) : null,
         a?.palette.length ? h('span', { class: 'mini-swatches' }, a.palette.slice(0, 6).map((p) => h('i', { style: { background: p.color } }))) : null,
         uses.length
           ? h(
@@ -167,8 +238,8 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
       h('span', { class: 'spacer' }),
       iconButton('plus', 'Add files', () => ctx.pickFiles()),
     ),
-    items.length
-      ? h('ul', { class: 'library-list' }, items)
+    items.length || s.imports.size
+      ? h('ul', { class: 'library-list' }, items, [...s.imports.values()].map((row) => importRow(row, ctx)))
       : h('div', { class: 'list-empty drop-hint' }, icon('download'), h('span', {}, 'Drop text, photos, video, sound or 3D models (glb, fbx) here, or press +.')),
   );
   // Files from a browser drop (the app gets file drops as paths instead).
@@ -186,7 +257,14 @@ export function renderLibrary(root: HTMLElement, ctx: SidebarContext): void {
     ctx.importDropped([...e.dataTransfer.files]);
   });
   clear(root, panel);
+  // Files just dropped: bring their rows into view.
+  const fresh = [...s.imports.keys()].filter((k) => !seenImports.has(k));
+  for (const k of s.imports.keys()) seenImports.add(k);
+  if (fresh.length) root.querySelector(`[data-progress="import:${fresh[0]}"]`)?.closest('li')?.scrollIntoView({ block: 'nearest' });
 }
+
+/** Import rows already shown once. */
+const seenImports = new Set<string>();
 
 /** The drag under way, if any: a new one (or a stray state) ends it first. */
 let endDrag: (() => void) | null = null;

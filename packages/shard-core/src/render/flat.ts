@@ -1,10 +1,10 @@
 /**
- * The flat view: every surface drawn unlit, in its own colour, with a cheap
+ * The flat view: every surface drawn unlit, in its own color, with a cheap
  * shade from how squarely it faces the camera so forms still read. No lights,
  * shadows, reflections, transmission or post-processing, and no motion of
  * the shard's own, so editing stays quick on modest hardware.
  *
- * A flat material reuses the full material's colour and vertex nodes, so an
+ * A flat material reuses the full material's color and vertex nodes, so an
  * item has the same shape, image, tears and pixelation in both views; only
  * the lighting differs.
  */
@@ -45,7 +45,11 @@ export function flatMaterial(source: Material): Material {
   const facing = saturate(abs(dot(normalView, positionViewDirection)));
   const shade = mix(float(0.55), float(1), facing);
   let base: TSLNode;
-  if (s.isNodeMaterial && s.colorNode) {
+  // A material can say what it looks like flat (a screen, black when unlit, shows its picture).
+  const flatColor = (source.userData as { flatColor?: TSLNode }).flatColor;
+  if (flatColor) {
+    base = vec4(flatColor, 1);
+  } else if (s.isNodeMaterial && s.colorNode) {
     base = vec4(s.colorNode);
   } else {
     const c = s.color ?? { r: 0.8, g: 0.8, b: 0.8 };
@@ -53,7 +57,7 @@ export function flatMaterial(source: Material): Material {
     base = vec4(c.r, c.g, c.b, 1);
   }
   // Surfaces that show themselves by glowing (sound shapes) keep a little of it.
-  const glow: TSLNode = s.isNodeMaterial && s.emissiveNode ? vec3(s.emissiveNode).mul(0.25) : vec3(0);
+  const glow: TSLNode = !flatColor && s.isNodeMaterial && s.emissiveNode ? vec3(s.emissiveNode).mul(0.25) : vec3(0);
   m.colorNode = Fn(() => {
     const c = base.toVar();
     return vec4(c.rgb.mul(shade).add(glow).min(vec3(1.5)), c.a);

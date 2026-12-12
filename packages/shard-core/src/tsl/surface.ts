@@ -78,6 +78,12 @@ export class ItemUniforms {
    * playing clip, a sound's shape follows the passage being heard.
    */
   readonly live = uniform(0);
+  /**
+   * How far the item's pieces (shattered, torn) are drawn back together,
+   * 0..1: the view raises it while the item is hovered or the camera is on
+   * it. Styles without pieces ignore it.
+   */
+  readonly gather = uniform(0);
 
   apply(item: Item, itemSeed: number): void {
     this.distortion.value = item.distortion;
@@ -296,8 +302,8 @@ export function createSurfaceMaterial(o: SurfaceOptions): MeshPhysicalNodeMateri
   const through = pow(saturate(dot(toEye, toCore.negate())), 2.0);
   const r = max(length(positionWorld), shared.coreRadius);
   const falloff = clamp(pow(shared.coreRadius.mul(2.2).div(r), 2.0), 0, 4);
-  // Core light through paper: the image's colours, a little paper, and the
-  // core's tint softened toward white so photos keep their own colour.
+  // Core light through paper: the image's colors, a little paper, and the
+  // core's tint softened toward white so photos keep their own color.
   const transmitted = mix(image.rgb, paperTone, 0.2)
     .mul(mix(vec3(shared.coreColor), vec3(1), 0.55))
     .mul(shared.coreIntensity.mul(0.11))

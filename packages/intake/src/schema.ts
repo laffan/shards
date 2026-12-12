@@ -17,7 +17,7 @@ export const ANALYSIS_SCHEMA = 'shards.analysis/1' as const;
 export const GRAPH_SCHEMA = 'shards.graph/1' as const;
 
 const Unit = z.number().min(0).max(1);
-export const Hex = z.string().regex(/^#[0-9a-f]{6}$/, 'a colour is #rrggbb, lower case');
+export const Hex = z.string().regex(/^#[0-9a-f]{6}$/, 'a color is #rrggbb, lower case');
 /** sha256 of the file's bytes, 64 lower-case hex digits. */
 export const Hash = z.string().regex(/^[0-9a-f]{64}$/, 'a content hash is 64 hex digits');
 
@@ -36,7 +36,7 @@ export const Entity = z.object({
 });
 export type Entity = z.infer<typeof Entity>;
 
-/** One colour of the item's palette and how much of the item it covers. */
+/** One color of the item's palette and how much of the item it covers. */
 export const Swatch = z.object({
   color: Hex,
   weight: Unit,

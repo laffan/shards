@@ -71,11 +71,13 @@ export interface PlacedShard {
 
 /**
  * Extrude placed shards into one mesh. Extra attributes: `shard` =
- * (centroid x, y, z, random 0..1) for per-shard motion in the shader; UVs are
- * the pane's own (0..1 over w × h), before scattering.
+ * (centroid x, y, z, random 0..1) for per-shard motion in the shader;
+ * `home` = where the vertex is in the unbroken pane, for drawing the pieces
+ * back together; `face` = 1 on the front, −1 on the back, 0 on the broken
+ * edges. UVs are the pane's own (0..1 over w × h), before scattering.
  */
-export function extrudeShards(placed: PlacedShard[], w: number, h: number, thickness: number, seed: number): MeshArrays & { shard: number[] } {
-  const out = { ...emptyArrays(), shard: [] as number[] };
+export function extrudeShards(placed: PlacedShard[], w: number, h: number, thickness: number, seed: number): MeshArrays & { shard: number[]; home: number[]; face: number[] } {
+  const out = { ...emptyArrays(), shard: [] as number[], home: [] as number[], face: [] as number[] };
   const rng = createRng(seed);
   for (const { shard, offset, rotation } of placed) {
     const rand = rng.next();
@@ -84,7 +86,11 @@ export function extrudeShards(placed: PlacedShard[], w: number, h: number, thick
     const rot = (p: V3): V3 => eulerRotate(p, rotation);
     const place = (x: number, y: number, z: number): V3 => v3.add(rot([x - cx, y - cy, z]), centre);
     const n = shard.outline.length;
+    let face = 1;
+    let z0 = 0;
     const push = (p: V3, normal: V3, u: number, v: number) => {
+      out.home.push((u - 0.5) * w, (v - 0.5) * h, z0);
+      out.face.push(face);
       out.positions.push(p[0], p[1], p[2]);
       out.normals.push(normal[0], normal[1], normal[2]);
       out.uvs.push(u, v);
@@ -93,17 +99,19 @@ export function extrudeShards(placed: PlacedShard[], w: number, h: number, thick
     };
     const up = rot([0, 0, 1]);
     const down = v3.scale(up, -1);
-    for (const [face, z, normal] of [
+    for (const [side, z, normal] of [
       [0, thickness / 2, up],
       [1, -thickness / 2, down],
     ] as const) {
       const base = out.positions.length / 3;
+      face = side === 0 ? 1 : -1;
+      z0 = z;
       push(place(cx, cy, z), normal, cx / w + 0.5, cy / h + 0.5);
       for (const [x, y] of shard.outline) push(place(x, y, z), normal, x / w + 0.5, y / h + 0.5);
       for (let i = 0; i < n; i++) {
         const a = base + 1 + i;
         const b = base + 1 + ((i + 1) % n);
-        if (face === 0) out.indices.push(base, a, b);
+        if (side === 0) out.indices.push(base, a, b);
         else out.indices.push(base, b, a);
       }
     }
@@ -113,8 +121,11 @@ export function extrudeShards(placed: PlacedShard[], w: number, h: number, thick
       const [x1, y1] = shard.outline[(i + 1) % n];
       const edge = rot(v3.norm([y1 - y0, -(x1 - x0), 0]));
       const base = out.positions.length / 3;
+      face = 0;
+      z0 = thickness / 2;
       push(place(x0, y0, thickness / 2), edge, x0 / w + 0.5, y0 / h + 0.5);
       push(place(x1, y1, thickness / 2), edge, x1 / w + 0.5, y1 / h + 0.5);
+      z0 = -thickness / 2;
       push(place(x0, y0, -thickness / 2), edge, x0 / w + 0.5, y0 / h + 0.5);
       push(place(x1, y1, -thickness / 2), edge, x1 / w + 0.5, y1 / h + 0.5);
       for (const k of [3, 0, 1]) out.extra[(base + k) * 2] = 1;

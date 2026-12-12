@@ -8,6 +8,7 @@ import {
   Loop,
   abs,
   attribute,
+  mix,
   distance,
   dot,
   float,
@@ -46,6 +47,9 @@ export function imageSize(ctx: StyleContext, aspect: number, base = 2.0): [numbe
   return aspect >= 1 ? [long, long / aspect] : [long * aspect, long];
 }
 
+/** How far toward their places in the untorn image the pieces go when gathered. */
+const TORN_GATHER = 0.65;
+
 /**
  * Torn assemblage: the image torn into Voronoi pieces with jagged, fibrous
  * edges, the pieces drifting and curling apart. One merged mesh, one draw.
@@ -62,6 +66,8 @@ export function tornAssemblage(
   const positions: number[] = [];
   const uvs: number[] = [];
   const data: number[] = [];
+  /** Where each vertex is in the untorn image: pieces gather toward it. */
+  const homes: number[] = [];
   const indices: number[] = [];
   pieces.forEach((piece, index) => {
     const segX = 22;
@@ -83,6 +89,7 @@ export function tornAssemblage(
           piece.offset[2] * ctx.R + index * ctx.R * 0.004,
         );
         uvs.push(u, v);
+        homes.push((u - 0.5) * W, (v - 0.5) * H, index * ctx.R * 0.004);
         data.push(index, piece.curl, cx + piece.offset[0] * W, cy + piece.offset[1] * H);
       }
     }
@@ -99,6 +106,7 @@ export function tornAssemblage(
   geometry.setAttribute('normal', new BufferAttribute(new Float32Array((positions.length / 3) * 3).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   geometry.setAttribute('piece', new BufferAttribute(new Float32Array(data), 4));
+  geometry.setAttribute('home', new BufferAttribute(new Float32Array(homes), 3));
   geometry.setIndex(indices);
   geometry.computeBoundingSphere();
 
@@ -147,20 +155,23 @@ export function tornAssemblage(
   });
 
   // Curl each piece away from its plane, and let pieces drift apart and
-  // back as the camera orbits.
+  // back as the camera orbits. Gathering (hover, or the camera on the item)
+  // flattens them and draws them back toward their places in the image.
   const d = drive(shared, iu);
+  const loose = float(1).sub(iu.gather);
+  const home = attribute('home', 'vec3');
   material.positionNode = Fn(() => {
     const p = displace(shared, iu, ctx.R * 0.05).toVar();
     const centre = vec2(pieceAttr.z, pieceAttr.w);
     const rel = p.xy.sub(centre);
     const r2 = dot(rel, rel).div(ctx.R * ctx.R);
-    const curl = pieceAttr.y.mul(ctx.R).mul(0.35).mul(float(1).add(d.x.mul(0.3)));
+    const curl = pieceAttr.y.mul(ctx.R).mul(0.35).mul(float(1).add(d.x.mul(0.3))).mul(loose.mul(0.6).add(0.4));
     p.z.addAssign(r2.mul(curl));
     const dir = normalize(centre.add(vec2(1e-4, 0)));
-    const sway = sin(dot(d, vec3(1.3, 0.7, 2.1)).add(pieceAttr.x.mul(1.7))).mul(iu.distortion).mul(ctx.R).mul(0.18);
+    const sway = sin(dot(d, vec3(1.3, 0.7, 2.1)).add(pieceAttr.x.mul(1.7))).mul(iu.distortion).mul(ctx.R).mul(0.18).mul(loose);
     p.xy.addAssign(dir.mul(sway));
     p.z.addAssign(sway.mul(0.4));
-    return p;
+    return mix(p, home, iu.gather.mul(TORN_GATHER));
   })();
   // Curling bends the surface; derive the normal from it so light falls right.
   material.normalNode = facetNormal();
@@ -180,6 +191,7 @@ export function tornAssemblage(
 const torn: StyleModule = {
   spec: styleSpec('photo.torn')!,
   rebuildOnDistortion: true,
+  gathers: true,
   source: photoSource,
   create(ctx, image) {
     const p = ctx.params;

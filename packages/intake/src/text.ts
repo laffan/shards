@@ -1,6 +1,6 @@
 /**
  * Text helpers that need no network: tokens, a hashed bag-of-words embedding,
- * colours named in a text, and a rough guess at the names in it.
+ * colors named in a text, and a rough guess at the names in it.
  *
  * These are the offline fallbacks. They let a project with no API keys still
  * get a palette, an embedding and some shared names, so the graph and the
@@ -72,7 +72,7 @@ export function hashedEmbedding(text: string, dims = 256): Embedding {
   };
 }
 
-/** Colours a text may name, with the swatch each stands for. */
+/** Colors a text may name, with the swatch each stands for. */
 export const COLOR_WORDS: Readonly<Record<string, string>> = {
   red: '#c0392b', crimson: '#a51c30', scarlet: '#d8261c', ruby: '#9b111e', blood: '#7a0a0a', maroon: '#6b1e23',
   burgundy: '#6d1a36', rose: '#e8a0a8', pink: '#f2a6c0', coral: '#f0806a', salmon: '#f4a080', peach: '#f7c6a0',
@@ -88,7 +88,7 @@ export const COLOR_WORDS: Readonly<Record<string, string>> = {
   gray: '#8a8a8a', silver: '#c0c0c8', white: '#f4f4f2', snow: '#fafafa', pale: '#e8e4dc',
 };
 
-/** A palette from the colour words in a text, weighted by how often each appears. */
+/** A palette from the color words in a text, weighted by how often each appears. */
 export function colorWords(text: string): Swatch[] {
   const counts = new Map<string, number>();
   for (const word of tokenize(text)) {

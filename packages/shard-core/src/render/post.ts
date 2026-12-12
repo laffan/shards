@@ -2,7 +2,7 @@
  * Scene-wide tier: everything that acts on the whole frame, composed as nodes
  * in three's `RenderPipeline`. Bloom, depth of field, the core's gravitational
  * lensing, chromatic fringing, grain, vignette; tone mapping and the output
- * colour transform are the pipeline's own.
+ * color transform are the pipeline's own.
  *
  * Every effect that changes reads the same shared uniforms as the materials.
  * Grain is a fixed pattern offset by camera phase, not by time, so a still

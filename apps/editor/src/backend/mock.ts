@@ -24,17 +24,10 @@ import type {
   Settings,
   UsageSummary,
 } from './types';
+import { kindOf } from './types';
 
 const DEMO_ID = 'demo';
 const DEMO_BASE = new URL('/demo-project/', location.href).href;
-
-const KINDS: Record<string, LibraryEntry['kind']> = {
-  txt: 'text', md: 'text',
-  jpg: 'photo', jpeg: 'photo', png: 'photo', webp: 'photo', gif: 'photo', avif: 'photo',
-  mp4: 'video', mov: 'video', m4v: 'video', webm: 'video',
-  mp3: 'audio', wav: 'audio', m4a: 'audio', aac: 'audio', ogg: 'audio', flac: 'audio',
-  glb: 'model', gltf: 'model', fbx: 'model',
-};
 
 interface MockProject {
   meta: Project;
@@ -285,10 +278,13 @@ export function mockBackend(): Backend {
     importPaths: async () => {
       throw new Error('Importing by path needs the app; drop files instead.');
     },
+    importPath: async () => {
+      throw new Error('Importing by path needs the app; drop files instead.');
+    },
     importFile: async (id, file) => {
       const p = get(id);
       const ext = (file.name.split('.').pop() ?? '').toLowerCase();
-      const kind = KINDS[ext];
+      const kind = kindOf(file.name);
       if (!kind) throw new Error(`${file.name}: not a kind of file a shard can show`);
       const hash = hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
       const index = await libraryIndex(id);

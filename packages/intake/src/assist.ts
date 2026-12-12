@@ -276,7 +276,7 @@ function clampParam(spec: ParamSpec, v: unknown): number | string | boolean {
       if (typeof v !== 'boolean') throw new Error(`${spec.key} is true or false`);
       return v;
     case 'color':
-      if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new Error(`${spec.key} is a #rrggbb colour`);
+      if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) throw new Error(`${spec.key} is a #rrggbb color`);
       return v.toLowerCase();
   }
 }

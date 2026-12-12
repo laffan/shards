@@ -7,7 +7,7 @@
  * transparent pixels (the background of a model's renders) are skipped.
  */
 import { createRng } from '@shards/core/random';
-import { type Lab, deltaE2000, hexToLab, labToHex, rgbToLab } from './color';
+import { type Lab, deltaE2000, hexToLab, labToHex, labToRgb, rgbToLab } from './color';
 import type { Swatch } from './schema';
 
 export interface PixelData {
@@ -18,7 +18,7 @@ export interface PixelData {
 }
 
 export interface PaletteOptions {
-  /** Most swatches returned (fewer when colours merge). */
+  /** Most swatches returned (fewer when colors merge). */
   count?: number;
   /** Most pixels sampled across all images. */
   samples?: number;
@@ -29,7 +29,7 @@ export interface PaletteOptions {
   minWeight?: number;
 }
 
-/** Sample Lab colours from one or more images on a regular grid. */
+/** Sample Lab colors from one or more images on a regular grid. */
 export function samplePixels(images: PixelData[], samples = 6000): Lab[] {
   const total = images.reduce((n, im) => n + im.width * im.height, 0);
   if (total === 0) return [];
@@ -47,7 +47,7 @@ export function samplePixels(images: PixelData[], samples = 6000): Lab[] {
   return out;
 }
 
-/** The dominant colours of the images, heaviest first. */
+/** The dominant colors of the images, heaviest first. */
 export function extractPalette(images: PixelData | PixelData[], options: PaletteOptions = {}): Swatch[] {
   const list = Array.isArray(images) ? images : [images];
   return paletteFromLab(samplePixels(list, options.samples ?? 6000), options);
@@ -161,7 +161,7 @@ export function paletteSimilarity(a: Swatch[], b: Swatch[]): number | undefined 
   return 1 / (1 + (d / 15) ** 2);
 }
 
-/** The palette's weighted mean colour. */
+/** The palette's weighted mean color. */
 export function averageColor(palette: Swatch[]): string | undefined {
   if (palette.length === 0) return undefined;
   let w = 0;
@@ -181,3 +181,67 @@ export const round = (v: number, digits = 3) => {
   const f = 10 ** digits;
   return Math.round(v * f) / f;
 };
+
+/** A light's version of a color: the same hue, bright and saturated enough to read as colored light. */
+function asLight(lab: Lab): Lab {
+  const [L, a, b] = lab;
+  const chroma = Math.hypot(a, b);
+  const hue = Math.atan2(b, a);
+  const l = Math.min(76, Math.max(60, L));
+  // Most saturated version of this hue at that lightness that sRGB can show.
+  for (let c = Math.min(95, Math.max(48, chroma * 1.6)); c >= 20; c -= 3) {
+    const out: Lab = [l, c * Math.cos(hue), c * Math.sin(hue)];
+    const rgb = labToRgb(out);
+    if (rgb.every((v) => v >= -0.5 && v <= 255.5)) return out;
+  }
+  return [l, 20 * Math.cos(hue), 20 * Math.sin(hue)];
+}
+
+/**
+ * Colors for the core's extra lights, from the palettes of a shard's photos
+ * and videos: their most colorful swatches (each item counts the same),
+ * brightened into light colors and kept apart from one another and from
+ * `avoid`. Greys hardly count; with no colored swatches at all, hues are
+ * spread round from the strongest swatch. Answers `count` colors (#rrggbb),
+ * or none without palettes.
+ */
+export function lightColors(palettes: Swatch[][], count: number, avoid: string[] = []): string[] {
+  const candidates: { lab: Lab; score: number }[] = [];
+  for (const palette of palettes) {
+    const total = palette.reduce((s, p) => s + Math.max(p.weight, 1e-3), 0);
+    for (const swatch of palette) {
+      const lab = hexToLab(swatch.color);
+      const chroma = Math.hypot(lab[1], lab[2]);
+      const weight = Math.max(swatch.weight, 1e-3) / total;
+      // A colorful swatch that covers a little beats a large grey one.
+      const score = Math.sqrt(weight) * (chroma < 6 ? 0.05 : Math.min(1.5, 0.2 + chroma / 40));
+      candidates.push({ lab: asLight(lab), score });
+    }
+  }
+  if (count <= 0 || candidates.length === 0) return [];
+  candidates.sort((x, y) => y.score - x.score);
+  const taken: Lab[] = avoid.map((hex) => asLight(hexToLab(hex)));
+  const out: string[] = [];
+  const apart = (lab: Lab) => (taken.length ? Math.min(...taken.map((t) => deltaE2000(lab, t))) : 100);
+  while (out.length < count) {
+    // Strong, and far from what is taken; too close (ΔE00 under 15) does not count.
+    let best: { lab: Lab; value: number } | null = null;
+    for (const c of candidates) {
+      const d = apart(c.lab);
+      if (d < 15) continue;
+      const value = c.score * Math.min(1, d / 40);
+      if (!best || value > best.value) best = { lab: c.lab, value };
+    }
+    if (!best) {
+      // Out of distinct swatches: turn the strongest round the hue circle.
+      const base = candidates[0].lab;
+      const turn = (out.length + 1) * 2.399963;
+      const c = Math.max(48, Math.hypot(base[1], base[2]));
+      const h = Math.atan2(base[2], base[1]) + turn;
+      best = { lab: asLight([base[0], c * Math.cos(h), c * Math.sin(h)]), value: 0 };
+    }
+    taken.push(best.lab);
+    out.push(labToHex(best.lab));
+  }
+  return out;
+}

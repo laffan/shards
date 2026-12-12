@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deltaE2000, hexToLab, labToHex, normalizeHex, rgbToLab } from '../src/color';
-import { averageColor, extractPalette, paletteSimilarity } from '../src/palette';
+import { averageColor, extractPalette, lightColors, paletteSimilarity } from '../src/palette';
 
 describe('CIEDE2000', () => {
   // Pairs from Sharma, Wu & Dalal (2005); expected values computed with colour-science 0.4.
@@ -93,5 +93,49 @@ describe('palette', () => {
     expect(paletteSimilarity(warm, cold)!).toBeLessThan(0.2);
     expect(paletteSimilarity(warm, [])).toBeUndefined();
     expect(averageColor(warm)).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('light colors from palettes', () => {
+  const hue = (hex: string) => {
+    const [, a, b] = hexToLab(hex);
+    return (Math.atan2(b, a) * 180) / Math.PI;
+  };
+  const chroma = (hex: string) => {
+    const [, a, b] = hexToLab(hex);
+    return Math.hypot(a, b);
+  };
+
+  it('takes the colorful swatches over large greys, brightened', () => {
+    const photo = [
+      { color: '#555555', weight: 0.7 },
+      { color: '#8a3a1c', weight: 0.2 },
+      { color: '#1d3f7a', weight: 0.1 },
+    ];
+    const [first, second] = lightColors([photo], 2);
+    expect(Math.abs(hue(first) - hue('#8a3a1c'))).toBeLessThan(12);
+    expect(Math.abs(hue(second) - hue('#1d3f7a'))).toBeLessThan(12);
+    for (const c of [first, second]) {
+      expect(hexToLab(c)[0]).toBeGreaterThanOrEqual(58);
+      expect(chroma(c)).toBeGreaterThan(40);
+    }
+  });
+
+  it('keeps lights apart, from each other and from those already there', () => {
+    const photo = [
+      { color: '#c0392b', weight: 0.5 },
+      { color: '#c4402f', weight: 0.3 },
+      { color: '#2980b9', weight: 0.2 },
+    ];
+    const [one] = lightColors([photo], 1, ['#e74c3c']);
+    expect(Math.abs(hue(one) - hue('#2980b9'))).toBeLessThan(12);
+    const three = lightColors([photo], 3);
+    expect(three).toHaveLength(3);
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(deltaE2000(hexToLab(three[i]), hexToLab(three[j]))).toBeGreaterThan(14);
+  });
+
+  it('answers nothing without palettes', () => {
+    expect(lightColors([], 3)).toEqual([]);
+    expect(lightColors([[]], 2)).toEqual([]);
   });
 });

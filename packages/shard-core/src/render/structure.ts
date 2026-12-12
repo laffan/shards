@@ -1,6 +1,6 @@
 /**
  * The shard's own body, independent of any media: the glowing empty core and
- * its coloured lights, the thorns that grow from it and skewer the items
+ * its colored lights, the thorns that grow from it and skewer the items
  * (none by default), the long threads woven round everything, and the dust
  * the core lights.
  *
@@ -56,7 +56,7 @@ import { createRng, mixSeed } from '../random';
 import type { Recipe } from '../recipe/schema';
 import { MAX_CORE_LIGHTS, type ShardUniforms, type TSLNode } from './uniforms';
 
-/** The core's colour mixed with its extra lights by direction: what the corona and haze glow with. */
+/** The core's color mixed with its extra lights by direction: what the corona and haze glow with. */
 function coreGlow(shared: ShardUniforms, dir: TSLNode): TSLNode {
   let c: TSLNode = vec3(shared.coreColor);
   for (let i = 0; i < MAX_CORE_LIGHTS; i++) {
@@ -174,13 +174,13 @@ export class ShardStructure {
     tm.emissiveNode = vec3(shared.coreColor).mul(shared.coreIntensity).mul(pow(float(1).sub(t), 10)).mul(0.08);
     this.thornMaterial = tm;
 
-    // Strands: their own colour, or the colour of the items they pass through.
+    // Strands: their own color, or the color of the items they pass through.
     const sm = new MeshPhysicalNodeMaterial({ roughness: 0.8, sheen: 0.15, sheenRoughness: 0.6 });
     const tint = attribute('strandColor', 'vec4');
     const tinted = tint.a.mul(this.strandTint);
     const strandBase = mix(vec3(this.strandColor), tint.rgb, tinted);
     sm.colorNode = strandBase;
-    // A faint glow of their own, stronger where they carry a photo's colour, so colours read in shadow too.
+    // A faint glow of their own, stronger where they carry a photo's color, so colors read in shadow too.
     sm.emissiveNode = strandBase.mul(tinted.mul(0.22).add(0.025)).add(vec3(shared.coreColor).mul(0.015));
     // Sway: slow noise, scaled by drift, held still where the strand is pinned.
     const free = attribute('extra', 'vec2').y;
@@ -232,7 +232,7 @@ export class ShardStructure {
     }
   }
 
-  /** The extra coloured lights: one PointLight each, no shadows. */
+  /** The extra colored lights: one PointLight each, no shadows. */
   private updateLights(recipe: Recipe): void {
     const wanted = recipe.core.lights.slice(0, MAX_CORE_LIGHTS);
     while (this.coreLights.length > wanted.length) {

@@ -3,7 +3,7 @@
  *
  * | kind  | local (always)                         | AI (when a model is assigned)                     |
  * |-------|----------------------------------------|---------------------------------------------------|
- * | text  | colour words, guessed names            | text model: names, colours, mood, themes          |
+ * | text  | color words, guessed names            | text model: names, colors, mood, themes          |
  * | photo | pixel palette                          | vision model: names, places, faces, mood          |
  * | model | palette of several renders             | vision model on the renders                       |
  * | audio | (none)                                 | transcription, then the text model on it          |
@@ -79,7 +79,33 @@ export interface AnalyzeOptions {
   previous?: Analysis;
   signal?: AbortSignal;
   now?: () => Date;
+  /**
+   * Called as each step starts: its name (as recorded in `steps`), how many
+   * steps are done and how many there will be, roughly (a long recording is
+   * transcribed in several pieces, which raises the total as it goes).
+   */
+  onProgress?(progress: { step: string; done: number; total: number }): void;
 }
+
+/** Steps an analysis will take, before it knows how many pieces a recording has. */
+function plannedSteps(kind: MediaKind, ai: Required<NonNullable<AnalyzeOptions['ai']>>): number {
+  const embedding = 1;
+  switch (kind) {
+    case 'text':
+      return 1 + (ai.text ? 1 : 0) + embedding;
+    case 'photo':
+      return 1 + (ai.vision ? 2 : 0) + embedding;
+    case 'model':
+      return 1 + (ai.vision ? 1 : 0) + embedding;
+    case 'audio':
+      return 1 + (ai.transcription ? 2 : 0) + (ai.text ? 1 : 0) + embedding;
+    case 'video':
+      return 2 + (ai.transcription ? 2 : 0) + (ai.vision ? 1 : 0) + embedding;
+  }
+}
+
+/** Let the page draw and take input between steps: decoding and sampling are heavy. */
+const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 export interface ItemToAnalyze {
   hash: string;
@@ -96,10 +122,16 @@ const MODEL_VIEWS = 4;
 export async function analyzeItem(host: IntakeHost, item: ItemToAnalyze, options: AnalyzeOptions = {}): Promise<Analysis> {
   const ai = { text: true, vision: true, transcription: true, embedding: true, ...options.ai };
   const steps: Step[] = [];
+  let planned = plannedSteps(item.kind, ai);
   const log = (level: 'info' | 'warn' | 'error', message: string) => host.log?.(level, `${item.name ?? item.hash.slice(0, 8)}: ${message}`);
 
   async function step<T>(name: string, run: () => Promise<{ value: T; billing?: Billing }>): Promise<T | undefined> {
     options.signal?.throwIfAborted();
+    if (options.onProgress) {
+      planned = Math.max(planned, steps.length + 1);
+      options.onProgress({ step: name, done: steps.length, total: planned });
+      await breathe();
+    }
     const t0 = Date.now();
     try {
       const { value, billing } = await run();
@@ -161,6 +193,7 @@ export async function analyzeItem(host: IntakeHost, item: ItemToAnalyze, options
     const sound = await step('decode sound', async () => ({ value: await host.sound() }));
     if (!sound) return undefined;
     const pieces = speechPieces(sound.channels, sound.rate);
+    planned += Math.max(0, pieces.length - 1);
     const parts: { offset: number; transcript: Transcript }[] = [];
     for (const [i, p] of pieces.entries()) {
       const r = await step(pieces.length > 1 ? `transcription ${i + 1}/${pieces.length}` : 'transcription', async () => {

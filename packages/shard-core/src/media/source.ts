@@ -10,7 +10,7 @@ import type { ItemUniforms } from '../tsl/surface';
 import type { VideoAtlas } from './loader';
 
 export interface ImageSource {
-  /** vec4 colour (alpha 1 where there is image) for a UV in 0..1 over the image. */
+  /** vec4 color (alpha 1 where there is image) for a UV in 0..1 over the image. */
   sample(uv: TSLNode): TSLNode;
   /** Width / height. */
   aspect: number;
@@ -105,7 +105,7 @@ export function videoSource(
   };
 }
 
-/** A flat colour, for items with nothing to sample (models as bleed targets). */
+/** A flat color, for items with nothing to sample (models as bleed targets). */
 export function solidSource(r: number, g: number, b: number): ImageSource {
   return { aspect: 1, sample: () => vec4(r, g, b, 1) };
 }

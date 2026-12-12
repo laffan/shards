@@ -25,6 +25,21 @@ export interface LibraryEntry {
   addedAt: number;
 }
 
+/** Extensions a shard can show, and their kind (as the Rust side's `kind_of`). */
+const KINDS: Record<string, LibraryEntry['kind']> = {
+  txt: 'text', md: 'text', markdown: 'text', rtf: 'text',
+  jpg: 'photo', jpeg: 'photo', png: 'photo', webp: 'photo', gif: 'photo', avif: 'photo', heic: 'photo',
+  mp4: 'video', m4v: 'video', mov: 'video', webm: 'video',
+  mp3: 'audio', wav: 'audio', m4a: 'audio', aac: 'audio', ogg: 'audio', flac: 'audio',
+  glb: 'model', gltf: 'model', fbx: 'model',
+};
+
+/** The kind of library file a name stands for, or null when a shard cannot show it. */
+export function kindOf(name: string): LibraryEntry['kind'] | null {
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? null : KINDS[name.slice(dot + 1).toLowerCase()] ?? null;
+}
+
 export interface FileEntry {
   path: string;
   size: number;
@@ -130,6 +145,8 @@ export interface LogEvent {
     total: number;
     unit: string;
     done: boolean;
+    /** The stage of a longer job this belongs to (an import: "Reading", "Re-encoding", "Copying"). */
+    step?: string;
   } | null;
 }
 
@@ -179,6 +196,11 @@ export interface Backend {
   list(id: string, path: string): Promise<FileEntry[]>;
 
   importPaths(id: string, paths: string[]): Promise<LibraryEntry[]>;
+  /**
+   * One file by path; its progress comes as log events for task
+   * `import:<token>`. Null when a shard cannot show that kind of file.
+   */
+  importPath(id: string, path: string, token: string): Promise<LibraryEntry | null>;
   importFile(id: string, file: File): Promise<LibraryEntry>;
   libraryRemove(id: string, hash: string): Promise<void>;
 

@@ -157,7 +157,7 @@ function convert(source: Material, surface: string): MeshPhysicalNodeMaterial {
   return m;
 }
 
-/** The material's base colour as a node (colour × map), for styles that recolour. */
+/** The material's base color as a node (color × map), for styles that recolor. */
 function baseColor(m: MeshPhysicalNodeMaterial): TSLNode {
   const c = vec3(m.color.r, m.color.g, m.color.b);
   return m.map ? texture(m.map, uv()).rgb.mul(c) : c;
@@ -168,7 +168,7 @@ function modelOf(ctx: StyleContext): FlatPart[] {
   return flattenModel(ctx.media.scene);
 }
 
-/** Models cannot be sampled as an image yet; they bleed as their average colour. */
+/** Models cannot be sampled as an image yet; they bleed as their average color. */
 function modelSource(ctx: StyleContext) {
   const parts = modelOf(ctx);
   const c = new Color(0, 0, 0);

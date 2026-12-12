@@ -348,8 +348,9 @@ fn write_library(root: &Path, index: &LibraryIndex) -> Result<(), String> {
     store::write_atomic(&root.join(LIBRARY_INDEX), (serde_json::to_string_pretty(index).unwrap() + "\n").as_bytes())
 }
 
-fn hash_file(path: &Path) -> Result<(String, u64), String> {
+fn hash_file(path: &Path, mut progress: impl FnMut(u64, u64)) -> Result<(String, u64), String> {
     let mut file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let total = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
     let mut size = 0u64;
@@ -360,6 +361,7 @@ fn hash_file(path: &Path) -> Result<(String, u64), String> {
         }
         size += n as u64;
         hasher.update(&buf[..n]);
+        progress(size, total);
     }
     Ok((hex(&hasher.finalize()), size))
 }
@@ -387,50 +389,105 @@ fn ext_of(name: &str) -> String {
     Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// Serialises reading and writing `library/index.json`: files are imported
+/// side by side, and the slow parts (hashing, copying, re-encoding) happen
+/// outside it.
+static LIBRARY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn library_lock() -> std::sync::MutexGuard<'static, ()> {
+    LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Copy files into the library, named by content hash. A file already there
 /// (same bytes) is not copied again. Answers one entry per file, in order;
 /// files that cannot be shown are reported and skipped.
 pub fn import(id: &str, paths: &[String]) -> Result<Vec<LibraryEntry>, String> {
-    let root = root(id)?;
-    let mut index = read_library(&root)?;
     let task = crate::events::task("files", "Importing", "files");
     let mut out = Vec::new();
     for (i, p) in paths.iter().enumerate() {
         task.update(i as u64, paths.len() as u64);
-        let source = PathBuf::from(p);
-        let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let ext = ext_of(&name);
-        if kind_of(&ext).is_none() {
-            crate::events::warn("files", format!("Skipped {name}: .{ext} files cannot be shown in a shard"));
-            continue;
+        if let Some(entry) = import_one(id, p, None)? {
+            out.push(entry);
         }
-        let (hash, size) = hash_file(&source)?;
-        let known = index.files.iter().any(|f| f.hash == hash);
-        let reencoded = if !known && kind_of(&ext) == Some("video") { reencode(&root, &source, &hash, &name) } else { None };
-        let entry = match reencoded {
-            Some((temp, new_size)) => add_entry(&root, &mut index, hash, &name, "mp4", new_size, |dest| {
-                std::fs::rename(&temp, dest).map_err(|e| format!("{name}: {e}"))
-            })?,
-            None => add_entry(&root, &mut index, hash, &name, &ext, size, |dest| {
-                std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-                std::fs::copy(&source, dest).map(|_| ()).map_err(|e| format!("{name}: {e}"))
-            })?,
-        };
-        if !known {
-            let stored = if entry.size != size { format!(", {} after re-encoding", crate::events::size(entry.size)) } else { String::new() };
-            crate::events::info("files", format!("Added {name} ({}{stored}) to the library", crate::events::size(size)));
-        }
-        out.push(entry);
     }
     task.finish(paths.len() as u64, paths.len() as u64);
-    write_library(&root, &index)?;
     Ok(out)
+}
+
+/// Import one file. With a `token`, its progress (reading, re-encoding,
+/// copying) is reported as task `import:<token>`, so the webview can show it
+/// under the file's name. None, with a warning, for a kind of file a shard
+/// cannot show.
+pub fn import_one(id: &str, path: &str, token: Option<&str>) -> Result<Option<LibraryEntry>, String> {
+    let root = root(id)?;
+    let tag = token.map(|t| format!("import:{t}"));
+    let stage = |label: String, unit: &'static str, step: &'static str| {
+        let task = crate::events::task("files", label, unit);
+        match &tag {
+            Some(t) => task.tagged(t, step),
+            None => task,
+        }
+    };
+    let source = PathBuf::from(path);
+    let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = ext_of(&name);
+    let Some(kind) = kind_of(&ext) else {
+        crate::events::warn("files", format!("Skipped {name}: .{ext} files cannot be shown in a shard"));
+        return Ok(None);
+    };
+
+    let reading = stage(format!("Reading {name}"), "bytes", "Reading");
+    let (hash, size) = hash_file(&source, |done, total| reading.update(done, total))?;
+    reading.finish(size, size);
+    drop(reading);
+    let known = {
+        let _lock = library_lock();
+        read_library(&root)?.files.into_iter().find(|f| f.hash == hash)
+    };
+    if let Some(entry) = known {
+        return Ok(Some(entry));
+    }
+
+    // The file goes beside its final place first, under a name of its own,
+    // so two imports of the same file never write the same temporary file.
+    let dir = root.join("library/files");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = format!("{}-{}", &hash[..16], NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let reencoded = if kind == "video" { reencode(&dir, &source, &unique, &name, &stage) } else { None };
+    let (temp, stored_ext, stored_size) = match reencoded {
+        Some((temp, new_size)) => (temp, "mp4".to_string(), new_size),
+        None => {
+            let temp = dir.join(format!(".import-{unique}.{ext}"));
+            let copying = stage(format!("Copying {name}"), "", "Copying");
+            copying.update(0, 0);
+            std::fs::copy(&source, &temp).map_err(|e| {
+                let _ = std::fs::remove_file(&temp);
+                format!("{name}: {e}")
+            })?;
+            copying.finish(1, 1);
+            (temp, ext.clone(), size)
+        }
+    };
+
+    let _lock = library_lock();
+    let mut index = read_library(&root)?;
+    let before = index.files.len();
+    let entry = add_entry(&root, &mut index, hash, &name, &stored_ext, stored_size, |dest| std::fs::rename(&temp, dest).map_err(|e| format!("{name}: {e}")));
+    let _ = std::fs::remove_file(&temp);
+    let entry = entry?;
+    if index.files.len() > before {
+        write_library(&root, &index)?;
+        let stored = if entry.size != size { format!(", {} after re-encoding", crate::events::size(entry.size)) } else { String::new() };
+        crate::events::info("files", format!("Added {name} ({}{stored}) to the library", crate::events::size(size)));
+    }
+    Ok(Some(entry))
 }
 
 /// Re-encode a video for the library (see `media`), into a temporary file
 /// beside where it will go. None, with a warning, where ffmpeg is missing or
 /// fails: the caller then imports the file as it is.
-fn reencode(root: &Path, source: &Path, hash: &str, name: &str) -> Option<(PathBuf, u64)> {
+fn reencode(dir: &Path, source: &Path, unique: &str, name: &str, stage: &dyn Fn(String, &'static str, &'static str) -> crate::events::Task) -> Option<(PathBuf, u64)> {
     let Some(ff) = crate::media::ffmpeg() else {
         static WARNED: std::sync::Once = std::sync::Once::new();
         WARNED.call_once(|| {
@@ -438,13 +495,9 @@ fn reencode(root: &Path, source: &Path, hash: &str, name: &str) -> Option<(PathB
         });
         return None;
     };
-    let dir = root.join("library/files");
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        crate::events::warn("files", format!("{name} was imported as it is: {e}"));
-        return None;
-    }
-    let temp = dir.join(format!(".import-{}.mp4", &hash[..16]));
-    let task = crate::events::task("files", format!("Re-encoding {name}"), "%");
+    let temp = dir.join(format!(".import-{unique}.mp4"));
+    let task = stage(format!("Re-encoding {name}"), "%", "Re-encoding");
+    task.update(0, 100);
     match crate::media::transcode(&ff, source, &temp, |f| task.update((f * 100.0).round() as u64, 100)) {
         Ok(()) => {
             task.finish(100, 100);
@@ -460,33 +513,25 @@ fn reencode(root: &Path, source: &Path, hash: &str, name: &str) -> Option<(PathB
 
 /// The same, for bytes the webview already holds (a pasted text, a dropped blob).
 pub fn import_bytes(id: &str, name: &str, bytes: &[u8]) -> Result<LibraryEntry, String> {
-    let root = root(id)?;
-    let mut index = read_library(&root)?;
     let ext = ext_of(name);
+    if kind_of(&ext).is_none() {
+        return Err(format!("{name}: .{ext} files cannot be shown in a shard"));
+    }
+    // One path for both: the bytes go into a file, imported like a dropped one.
     let hash = hex(&Sha256::digest(bytes));
-    let known = index.files.iter().any(|f| f.hash == hash);
-    let entry = if !known && kind_of(&ext) == Some("video") && crate::media::ffmpeg().is_some() {
-        // ffmpeg reads files: put the bytes in one first.
-        let source = std::env::temp_dir().join(format!("shards-import-{}.{ext}", &hash[..16]));
-        store::write_atomic(&source, bytes)?;
-        let reencoded = reencode(&root, &source, &hash, name);
-        let entry = match reencoded {
-            Some((temp, size)) => add_entry(&root, &mut index, hash, name, "mp4", size, |dest| std::fs::rename(&temp, dest).map_err(|e| format!("{name}: {e}"))),
-            None => add_entry(&root, &mut index, hash, name, &ext, bytes.len() as u64, |dest| store::write_atomic(dest, bytes)),
-        };
-        let _ = std::fs::remove_file(&source);
-        entry?
-    } else {
-        add_entry(&root, &mut index, hash, name, &ext, bytes.len() as u64, |dest| store::write_atomic(dest, bytes))?
-    };
-    write_library(&root, &index)?;
-    Ok(entry)
+    let folder = std::env::temp_dir().join(format!("shards-import-{}-{}", &hash[..16], store::now_ms()));
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let source = folder.join(Path::new(name).file_name().unwrap_or_else(|| std::ffi::OsStr::new("file")));
+    let result = store::write_atomic(&source, bytes).and_then(|_| import_one(id, &source.to_string_lossy(), None));
+    let _ = std::fs::remove_dir_all(&folder);
+    result?.ok_or_else(|| format!("{name} cannot be shown in a shard"))
 }
 
 /// Remove a file from the library, with its analysis. The caller takes it out
 /// of every shard (and saves them) first.
 pub fn library_remove(id: &str, hash: &str) -> Result<(), String> {
     let root = root(id)?;
+    let _lock = library_lock();
     let mut index = read_library(&root)?;
     let Some(pos) = index.files.iter().position(|f| f.hash == hash) else { return Ok(()) };
     let entry = index.files.remove(pos);

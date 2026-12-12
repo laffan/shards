@@ -118,34 +118,41 @@ itself, which is in world units), so a shard scales as one piece.
 | field | range | default | meaning |
 |---|---|---|---|
 | `radius` | > 0, ≤ 4 | `0.32` | world units |
-| `color` | `#rrggbb` | `#ffd2a1` | colour of the emitted light |
+| `color` | `#rrggbb` | `#ffd2a1` | color of the emitted light |
 | `intensity` | 0–40 | `6` | brightness; drives bloom |
 | `void` | 0–1 | `0.82` | 0: a solid glow; 1: a black centre ringed with light |
 | `lensing` | 0–1 | `0.45` | how strongly the core bends what is seen through it |
 | `pull` | 0–1 | `0.4` | how strongly items are drawn and stretched toward the core |
-| `lights` | array of up to 6 `{color, intensity, distance}` | `[]` | extra coloured lights circling the core (see below) |
+| `lights` | array of up to 6 `{color, intensity, distance}` | `[]` | extra colored lights circling the core (see below) |
 
 Each of `core.lights` is a point light that circles the centre on a seeded
 orbit, faster with more `atmosphere.drift`; the corona and the haze take on
-its colour on its side of the core. `color` `#rrggbb`; `intensity` 0–4
+its color on its side of the core. `color` `#rrggbb`; `intensity` 0–4
 (default `1`, relative to the core's own); `distance` 0–6 core radii from the
 centre (default `1.4`). Adding or removing a light recompiles every lit
 material once; changing one does not.
+
+The schema keeps no link between lights and media: a light's color is just a
+color. The editor picks new lights' colors from the palettes of the shard's
+photos and videos (their most saturated, most present colors, lifted to the
+lightness of a light and kept apart from each other and from the lights
+already there), and its *Match the media* button recolors every light the same
+way.
 
 ## `thorns`
 
 | field | range | default | meaning |
 |---|---|---|---|
-| `count` | 0–600 | `0` | number of thorns (none by default) |
+| `count` | 0–40 | `5` | number of thorns; out-of-range values are clamped and rounded |
 | `length` | `[min, max]` core radii | `[1.2, 4.2]` | |
 | `thickness` | > 0, ≤ 1 core radii | `0.07` | at the base |
 | `curl` | 0–1 | `0.45` | how much thorns bend |
 | `barbs` | 0–1 | `0.35` | share of thorns that end in hooked barbs |
 | `roughness` | 0–1 | `0.28` | surface roughness |
 | `color` | `#rrggbb` | `#1a1412` | |
-| `strands` | 0–400 | `20` | long, fine threads woven round the whole shard: one through each item, one through each linked pair, the rest wandering; each a closed loop that sways with `atmosphere.drift` (less near the items it passes through) |
-| `strandColor` | `#rrggbb` | `#a08f78` | the strands' own colour |
-| `strandTint` | 0–1 | `0.6` | how much a strand takes on the colour of the photos and videos it passes through (their most characteristic colour, found at load) |
+| `strands` | 0–40 | `5` | long, fine threads woven round the whole shard: one through each item, one through each linked pair, the rest wandering; each a closed loop that sways with `atmosphere.drift` (less near the items it passes through) |
+| `strandColor` | `#rrggbb` | `#a08f78` | the strands' own color |
+| `strandTint` | 0–1 | `0.6` | how much a strand takes on the color of the photos and videos it passes through (their most characteristic color, found at load) |
 
 ## `atmosphere`
 
@@ -155,7 +162,7 @@ material once; changing one does not.
 | `dust` | 0–1 | `0.35` | motes lit by the core |
 | `haze` | 0–1 | `0.2` | glow scattered around the core |
 | `reflections` | 0–1 | `0.35` | strength of the dim environment glossy surfaces reflect |
-| `drift` | 0–1 | `0.5` | motion of the shard's own: strands sway, dust floats, coloured lights circle. 0 is still (the shard then changes only when the camera moves or media plays) |
+| `drift` | 0–1 | `0.5` | motion of the shard's own: strands sway, dust floats, colored lights circle. 0 is still (the shard then changes only when the camera moves or media plays) |
 
 ## `camera`
 
@@ -310,7 +317,7 @@ the editor and the intake layout read them without loading the renderer.
   the whole text runs along the string, which loops round the knot as often as
   that needs, up to ten laps; a short text repeats until the knot closes),
   `height` (0.1–1.2, 0.45), `font` (`serif`|`mono`|`hand`, serif),
-  `ink` (colour, #f3e6cf), `glow` (0–1, 0.15).
+  `ink` (color, #f3e6cf), `glow` (0–1, 0.15).
 - **`text.ribbon`** — Ribbon. Text printed along a twisting paper ribbon.
   *Distortion:* crinkle and ragged edges. Params: `width` (0.2–2, 0.7),
   `twist` (0–6, 1.5), `sweep` (0.15–1, 0.6), `font`, `paper` (#e9e0cf),
@@ -344,14 +351,26 @@ the editor and the intake layout read them without loading the renderer.
 
 ### Video
 
-- **`video.glass`** — Projected from the core outward through glass shards.
-  *Distortion:* how shattered. Params: `shards` (int 3–48, 14),
-  `thickness` (0.01–0.3, 0.06), `ior` (1–2.2, 1.45), `roughness` (0–1, 0.12),
-  `throw` (0.2–2, 0.9), `tint` (#dfeef0).
+- **`video.glass`** — A screen that has shattered: the video plays on the
+  front of the shards, each carrying its own piece of the frame at the
+  frame's own size and orientation, so the pieces read as one picture hanging
+  a little apart. *Distortion:* how shattered: more shards, further apart.
+  Params: `shards` (int 3–48, 14), `spread` (0–1, 0.45, how far the pieces
+  have come apart), `thickness` (0.01–0.3, 0.06), `glow` (0–2, 1, the
+  screen's brightness), `roughness` (0–1, 0.12, frost over the picture),
+  `tint` (#dfeef0, the broken edges). Older recipes' `ior` and `throw` are
+  ignored.
 - **`video.distressed`** — Projected onto torn fragments and damaged like old
   film. *Distortion:* damage. Params: `fragments` (int 1–24, 5),
   `scratches` (0–1, 0.5), `burn` (0–1, 0.3), `weave` (0–1, 0.4),
   `grade` (`warm`|`cold`|`bleach`, warm).
+
+Shattered screens (`video.glass`, `video.distressed`) and torn photos
+(`photo.torn`) **gather**: when the pointer rests on one, when it is focused,
+or when the camera comes within about two item-widths of it, its pieces ease
+most of the way back toward the unbroken picture (about 70% for screens, 65%
+for torn photos), and drift apart again when the camera leaves. Nothing about
+this is stored in the recipe.
 
 ### Audio
 
@@ -370,7 +389,7 @@ the editor and the intake layout read them without loading the renderer.
 - **`model.distort`** — Stretched toward the core, melted, noise-displaced.
   Params: `stretch` (0–1, 0.4), `melt` (0–1, 0.3), `scale` (0.2–8, 2),
   `surface` (`original`|`clay`|`chrome`|`glass`, original).
-- **`model.invert`** — Inside out: mirrored, inner faces shown, colours negated.
+- **`model.invert`** — Inside out: mirrored, inner faces shown, colors negated.
   Params: `mirror` (`x`|`y`|`z`|`xyz`, x), `negative` (0–1, 0.7), `hollow` (0–1, 0.6).
 - **`model.shatter`** — Cut into slices that drift apart. Params:
   `slices` (int 2–24, 7), `axis` (`radial`|`planar`, planar), `gap` (0–1, 0.35).

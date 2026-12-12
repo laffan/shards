@@ -1,7 +1,7 @@
 /**
- * Colour maths for palettes: sRGB to CIELAB (D65) and the CIEDE2000 colour
+ * Color maths for palettes: sRGB to CIELAB (D65) and the CIEDE2000 color
  * difference, which tracks perceived difference far better than distance in
- * RGB. A ΔE00 near 1 is barely visible; above about 10 the colours read as
+ * RGB. A ΔE00 near 1 is barely visible; above about 10 the colors read as
  * different; 50 and up are unrelated.
  */
 
@@ -20,7 +20,7 @@ export function normalizeHex(text: string): string | null {
 /** `#rrggbb` to 0–255 channels. */
 export function hexToRgb(hex: string): Rgb {
   const h = normalizeHex(hex);
-  if (!h) throw new Error(`not a colour: ${hex}`);
+  if (!h) throw new Error(`not a color: ${hex}`);
   const n = Number.parseInt(h.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
@@ -77,7 +77,7 @@ export const labToHex = (lab: Lab): string => rgbToHex(labToRgb(lab));
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const deg = (r: number) => (r * 180) / Math.PI;
 
-/** CIEDE2000 colour difference (Sharma, Wu & Dalal 2005), kL = kC = kH = 1. */
+/** CIEDE2000 color difference (Sharma, Wu & Dalal 2005), kL = kC = kH = 1. */
 export function deltaE2000(lab1: Lab, lab2: Lab): number {
   const [L1, a1, b1] = lab1;
   const [L2, a2, b2] = lab2;

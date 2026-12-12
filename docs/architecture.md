@@ -79,16 +79,25 @@ shard's own.
   the recipe changes, media finishes loading, the camera flies to or from an
   item (click an item to fly to it, click again to fly back).
 - The shard's own motion (`atmosphere.drift`: strands sway, dust floats,
-  coloured core lights circle; `media.playback` `intermittent` or `loop`:
+  colored core lights circle; `media.playback` `intermittent` or `loop`:
   videos and sounds play passages) is drawn at up to 30 frames a second, and
   less often when animation frames come late, since the rest of the page
   shares the GPU. With drift 0 and nothing playing, the view draws only on
   change, as before.
 - Two views of the same shard: **rendered** (lit, shadowed, post-processed,
-  moving) and **flat** (unlit colour with a facing-ratio shade, no
+  moving) and **flat** (unlit color with a facing-ratio shade, no
   post-processing, still), for quick edits on modest hardware. A flat material
-  reuses its full material's colour and vertex nodes, so shapes and images
-  match. The editor's viewport toolbar switches between them.
+  reuses its full material's color and vertex nodes, so shapes and images
+  match; a material whose look comes mostly from emission (the shattered
+  screen) gives the flat view its own color node in `userData.flatColor`.
+  The editor's viewport toolbar switches between them.
+- **Gathering.** A style module with `gathers: true` gives each vertex a
+  `home` attribute, its place in the unbroken picture, and blends toward it
+  by the item's `gather` uniform (0–1). The view raises `gather` while the
+  pointer rests on the item (a raycast at most every 90 ms, mouse only, not
+  while dragging), while it is focused, or as the camera comes within about
+  2.2 item-widths, and eases it back to 0 otherwise; frames are drawn while it
+  moves.
 - Rebuilt items are compiled before they are shown (through the scene pass,
   with drawing paused meanwhile: three's compile works in slices between
   frames, and a frame drawn between slices leaves the renderer's state
@@ -100,8 +109,10 @@ shard's own.
   nearly transparent, because WebKit pauses and stops decoding muted videos
   that are detached or out of view. The texture is not refreshed from
   `requestVideoFrameCallback` (three's default for `VideoTexture`): the view
-  marks it for upload once for each frame it draws, and draws at 30 fps while
-  a video is playing on screen. While resting, an intermittent video is
+  marks it for upload when the video's position has moved since the last
+  upload (three's WebGL backend uploads video with `texImage2D`, which costs
+  a full frame copy each time), and draws at 30 fps while a video is playing
+  on screen. While resting, an intermittent video is
   seeked ahead to its next passage, so a passage starts without a seek, and
   it fades in only once a frame has come. A passage ends by the video's own
   position, not by the wall clock, so stalls do not cut it short.
@@ -171,7 +182,7 @@ webview (images, video frames, audio, and three.js renders of models) behind
 
 | Kind | Local, always | AI, when a model is assigned |
 | --- | --- | --- |
-| text | colour words, guessed names | names, colours, mood, themes |
+| text | color words, guessed names | names, colors, mood, themes |
 | photo | pixel palette | names, places, faces (count and expression, never identity), mood |
 | 3D model | palette of four renders | the vision model on the renders |
 | audio | none | transcription with timestamps, then the text model on the transcript |
@@ -180,7 +191,10 @@ webview (images, video frames, audio, and three.js renders of models) behind
 Every item then gets an embedding. The API model is used when one is
 assigned; otherwise a hashed embedding is computed locally. A step that fails
 is logged and skipped, so every item ends up with an analysis, even a partial
-one. Analyses are stored by content hash in `library/analysis/`.
+one. Analyses are stored by content hash in `library/analysis/`. Analyses
+run one at a time; each reports its steps (`onProgress`) and yields to the
+page between them, and the library shows the step and a progress bar under
+the file's name.
 
 **Connection graph** (`library/graph.json`). Each pair of items is scored on
 four signals:
@@ -230,8 +244,8 @@ The **webview** (`src/`) is plain TypeScript with no framework:
   shows it) or fly to.
 - Every border is a splitter, with its position saved.
 - The look follows conspiracy's design system:
-  - `src/styles/base.css` sets four seed colours per theme (`--bg`, `--fg`,
-    `--accent`, `--accent-ink`) and mixes every other colour from them with
+  - `src/styles/base.css` sets four seed colors per theme (`--bg`, `--fg`,
+    `--accent`, `--accent-ink`) and mixes every other color from them with
     `color-mix`.
   - The rest of the styles are split by area: `frame.css` (top bar,
     workspace, status bar, console), `panels.css` (sidebars and inspector) and
@@ -239,7 +253,7 @@ The **webview** (`src/`) is plain TypeScript with no framework:
   - `src/ui/icons.ts` is an inline SVG icon set; `tooltip.ts` replaces native
     `title` tooltips; `menu.ts` is the popover menu.
   - `dom.ts` builds the shared controls: switches, segmented controls, sliders
-    with a filled track, and colour fields.
+    with a filled track, and color fields.
 
 **Rust** (`src-tauri/`) does everything that needs a secret, the disk or the
 network:
@@ -258,6 +272,17 @@ network:
 
 Large payloads such as audio for transcription and imported files cross IPC as
 raw bytes (`InvokeBody::Raw`), not JSON.
+
+**Importing.** A drop puts a row in the library for every file at once (name
+and kind, from the extension; unsupported kinds are logged and skipped).
+Files are then imported two at a time, quick kinds first, each through
+`library_import_one`, which hashes, copies to a temporary file and (for
+video) re-encodes outside the library lock, reporting each stage as a
+progress event (`import:<token>`, with a `step`: Reading, Re-encoding,
+Copying) that becomes a progress bar under the row. Only adding the entry to
+`library/index.json` holds the lock. A finished row turns into its library
+entry and is queued for analysis; a failed one says why and can be
+dismissed.
 
 ### Git and GitHub: what came from gitidor
 

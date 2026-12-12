@@ -6,13 +6,13 @@
  * Frames are drawn when something changes: the camera moves (or eases after
  * a flick), the recipe changes, media finishes loading, the camera flies to
  * or from an item, or the shard is moving on its own. Its own motion is
- * strands and dust drifting, coloured lights circling, and videos and sounds
+ * strands and dust drifting, colored lights circling, and videos and sounds
  * playing a passage now and then. That motion is drawn at up to 30 frames a
  * second. A shard with `atmosphere.drift` 0 and no media playing is drawn
  * only when the camera moves.
  *
  * Recipe updates are diffed: uniform-only edits (distortion of most styles,
- * camera response, pixelation, tearing, bleed amounts, post, core colour)
+ * camera response, pixelation, tearing, bleed amounts, post, core color)
  * change uniforms; placement edits move objects; only edits that change
  * generated geometry rebuild an item. A rebuilt item's materials are compiled
  * in the background (`compileAsync`, against the render target they will be
@@ -20,7 +20,7 @@
  * page; `busy` events report what is happening meanwhile.
  *
  * Two views of the same shard: 'full' (lit, shadowed, post-processed,
- * moving) and 'flat' (unlit colour, no post-processing, still), for quick
+ * moving) and 'flat' (unlit color, no post-processing, still), for quick
  * editing on modest hardware.
  */
 import {
@@ -145,6 +145,8 @@ interface VideoPlayer {
   cued: number | null;
   /** When to try again after the browser paused it on its own. */
   retryAt: number;
+  /** The element's time at the last upload to the texture: the same time needs no new upload. */
+  uploaded: number;
 }
 
 interface Entry {
@@ -187,6 +189,7 @@ interface Flight {
 }
 
 const UP = new Vector3(0, 1, 0);
+const scratchVector = new Vector3();
 const FLIGHT_SECONDS = 1.1;
 /** Most frames a second for the shard's own motion; fewer where the GPU cannot keep up. */
 const AMBIENT_FPS = 30;
@@ -254,6 +257,13 @@ export class ShardView {
   /** The pose to return to from an item. */
   private home: CameraPose | null = null;
   private lastHit: Vector3 | null = null;
+  /** The mouse over the canvas (client coordinates), for hover; null when it is elsewhere. */
+  private hoverAt: { x: number; y: number } | null = null;
+  /** The item under the mouse, as of the last check. */
+  private hoveredId: string | null = null;
+  private hoverDue = false;
+  private hoverCheckedAt = 0;
+  private readonly unhover: () => void;
   private effective: CameraPose = { azimuth: 0, elevation: 0, distance: 5 };
   private captureFormat: CaptureFormat | null = null;
   private screenPixelRatio = 1;
@@ -304,6 +314,23 @@ export class ShardView {
     this.controls.enabled = options.controls ?? true;
     this.controls.onGesture = () => void this.audio.enable();
     this.controls.onTap = (x, y) => this.tap(x, y);
+    // Hover, for pieces that draw together under the mouse (see updateGather).
+    const canvas = renderer.domElement;
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      this.hoverAt = e.buttons ? null : { x: e.clientX, y: e.clientY };
+      this.hoverDue = true;
+    };
+    const leave = () => {
+      this.hoverAt = null;
+      this.hoverDue = true;
+    };
+    canvas.addEventListener('pointermove', move, { passive: true });
+    canvas.addEventListener('pointerleave', leave);
+    this.unhover = () => {
+      canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerleave', leave);
+    };
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -507,7 +534,7 @@ export class ShardView {
       }
     }
 
-    // ── the shard's body (strands take colours from the media) ──
+    // ── the shard's body (strands take colors from the media) ──
     const lightsBefore = this.structure.lightCount;
     this.updateStructure(recipe);
     const lightsChanged = this.structure.lightCount !== lightsBefore && !first;
@@ -1068,6 +1095,41 @@ export class ShardView {
     this.autoRotate = on;
   }
 
+  /**
+   * Shattered and torn items draw their pieces together while the mouse is
+   * over them, while the camera is on them, and as the camera comes close.
+   * Answers true while any is still moving.
+   */
+  private updateGather(dt: number, now: number, posed: boolean): boolean {
+    // What the mouse is over: when it moves, or the view turns under it; a few times a second at most.
+    if (posed && this.hoverAt) this.hoverDue = true;
+    if (this.hoverDue && now - this.hoverCheckedAt > 90) {
+      this.hoverDue = false;
+      this.hoverCheckedAt = now;
+      this.hoveredId = this.hoverAt && !this.controls.active && !this.captureFormat ? this.pick(this.hoverAt.x, this.hoverAt.y) : null;
+    }
+    const recipe = this.recipe;
+    let moving = false;
+    for (const e of this.entries.values()) {
+      if (!e.module.gathers || !e.instance) continue;
+      let want = e.id === this.hoveredId || e.id === this.focusedId ? 1 : 0;
+      if (want < 1 && recipe && e.root.visible) {
+        // Close up: from about two item-sizes away to just over one.
+        const size = recipe.core.radius * 1.9 * e.item.placement.scale;
+        const d = e.root.getWorldPosition(scratchVector).distanceTo(this.camera.position);
+        const t = Math.min(1, Math.max(0, (size * 2.2 - d) / (size * 1.0)));
+        want = Math.max(want, t * t * (3 - 2 * t));
+      }
+      const g = e.iu.gather.value as number;
+      if (g === want) continue;
+      let next = g + (want - g) * (1 - Math.exp(-dt * 4));
+      if (Math.abs(next - want) < 0.003) next = want;
+      e.iu.gather.value = next;
+      moving = true;
+    }
+    return moving;
+  }
+
   /** Turn the camera a little, once the view has been left alone for a while. */
   private drift(dt: number): boolean {
     const speed = this.recipe?.camera.autoRotate ?? 0;
@@ -1322,7 +1384,9 @@ export class ShardView {
     const posed = !this.drawnPose || pose.azimuth !== this.drawnPose.azimuth || pose.elevation !== this.drawnPose.elevation || pose.distance !== this.drawnPose.distance;
     // Turning on its own is slow: it is paced like the rest of the shard's own motion.
     if (drifting) ambient = true;
-    const urgent = moved || (posed && !drifting) || flying || this.dirty || (this.shared.settling && !drifting);
+    // Pieces drawing together: a short movement, drawn smoothly.
+    const gathering = this.updateGather(dt, now, posed);
+    const urgent = moved || (posed && !drifting) || flying || gathering || this.dirty || (this.shared.settling && !drifting);
     // A playing video keeps its own pace, whatever the GPU did a moment ago.
     const video = this.videoOnScreen();
     // A recording wants a steady frame rate, whether or not anything moves.
@@ -1338,7 +1402,11 @@ export class ShardView {
     // video it is not showing.
     for (const e of this.entries.values()) {
       const p = e.player;
-      if (p?.playing && !p.waiting && !p.element.paused && e.root.visible && p.element.readyState >= HAVE_CURRENT_DATA) p.texture.needsUpdate = true;
+      if (!p?.playing || p.waiting || p.element.paused || !e.root.visible || p.element.readyState < HAVE_CURRENT_DATA) continue;
+      // An upload is a full copy of the frame: only when the video has moved on.
+      if (p.element.currentTime === p.uploaded) continue;
+      p.uploaded = p.element.currentTime;
+      p.texture.needsUpdate = true;
     }
     // Shadows follow every camera-driven frame, and every third of the rest.
     const shadow = this.structure.light.shadow;
@@ -1518,6 +1586,7 @@ export class ShardView {
   dispose(): void {
     this.running = false;
     cancelAnimationFrame(this.frameHandle);
+    this.unhover();
     this.resizeObserver.disconnect();
     for (const e of [...this.entries.values()]) this.removeEntry(e);
     this.controls.dispose();
@@ -1578,7 +1647,7 @@ function makePlayer(media: LoadedVideo, host: HTMLElement): VideoPlayer {
   texture.minFilter = LinearFilter;
   texture.magFilter = LinearFilter;
   texture.generateMipmaps = false;
-  return { element, texture, playing: false, waiting: false, cued: null, retryAt: 0 };
+  return { element, texture, playing: false, waiting: false, cued: null, retryAt: 0, uploaded: -1 };
 }
 
 /**

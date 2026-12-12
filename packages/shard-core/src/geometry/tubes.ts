@@ -214,7 +214,7 @@ export type RGB = [number, number, number];
 export interface StrandEnd {
   id: string;
   position: V3;
-  /** The item's own colour (linear RGB), for strands that pass through it; null for none. */
+  /** The item's own color (linear RGB), for strands that pass through it; null for none. */
   color?: RGB | null;
 }
 
@@ -228,8 +228,8 @@ export interface StrandLink {
 
 export interface StrandArrays extends MeshArrays {
   /**
-   * Per vertex, rgba: a colour taken from the items the strand passes, and
-   * how much of it to show (0: the strand's own colour).
+   * Per vertex, rgba: a color taken from the items the strand passes, and
+   * how much of it to show (0: the strand's own color).
    */
   colors: number[];
 }
@@ -269,7 +269,7 @@ export function closedSpline(points: V3[], perSpan: number): V3[] {
  * The strands: long, fine threads wound round the whole shard like yarn round
  * a ball, each a closed loop with no loose ends. One passes through each
  * item, one through each linked pair, and the rest wander the space between.
- * A strand through an item takes on the item's colour near it (its `colors`
+ * A strand through an item takes on the item's color near it (its `colors`
  * alpha says how much), and its `extra.y` is 0 where it is pinned to an item
  * and 1 where it may sway freely.
  */
@@ -349,7 +349,7 @@ export function buildStrands(recipe: Recipe, items: StrandEnd[], links: StrandLi
     const startVertex = out.positions.length / 3;
     sweepTube(out, pts, () => radius, 3, free);
     const ring = 4;
-    // Colour: blend between the colours of neighbouring waypoints.
+    // Color: blend between the colors of neighbouring waypoints.
     for (let k = 0; k <= total; k++) {
       const t = k / total;
       const x = t * n;
@@ -365,24 +365,24 @@ export function buildStrands(recipe: Recipe, items: StrandEnd[], links: StrandLi
       const rgba = [mixc(0), mixc(1), mixc(2), a];
       for (let j = 0; j < ring; j++) out.colors.push(...rgba);
     }
-    // sweepTube adds `ring` vertices per point; keep the colours in step.
+    // sweepTube adds `ring` vertices per point; keep the colors in step.
     const added = out.positions.length / 3 - startVertex;
     while (out.colors.length / 4 < startVertex + added) out.colors.push(0, 0, 0, 0);
   };
 
   let used = 0;
-  // One through each item, coloured by it near the item.
+  // One through each item, colored by it near the item.
   for (const item of items) {
     if (used >= budget) break;
     const rng = createRng(mixSeed(recipe.seed, 'strand', item.id));
     const way = wind(rng, [item.position], rng.int(7, 10), len(item.position) * rng.range(0.9, 1.15));
     const at = way.pinned[0];
     const n = way.points.length;
-    // The item's colour runs a waypoint either side of it, then fades.
+    // The item's color runs a waypoint either side of it, then fades.
     draw(rng, way, (i) => (i === at || i === (at + 1) % n || i === (at + n - 1) % n ? item.color ?? null : null));
     used++;
   }
-  // One through each linked pair, shading from one item's colour to the other's.
+  // One through each linked pair, shading from one item's color to the other's.
   for (const link of links) {
     if (used >= budget) break;
     const rng = createRng(mixSeed(recipe.seed, 'link', link.key));
@@ -391,7 +391,7 @@ export function buildStrands(recipe: Recipe, items: StrandEnd[], links: StrandLi
     draw(rng, way, (i) => (i === ia ? link.colorA ?? null : i === ib ? link.colorB ?? null : null));
     used++;
   }
-  // The rest wander; some carry a colour from the shard's photos and videos.
+  // The rest wander; some carry a color from the shard's photos and videos.
   const loose = createRng(mixSeed(recipe.seed, 'loose'));
   for (; used < budget; used++) {
     const rng = loose.fork(used);

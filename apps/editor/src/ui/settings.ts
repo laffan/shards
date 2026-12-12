@@ -100,10 +100,10 @@ export async function openSettings(ctx: SettingsContext, start: Tab = 'appearanc
       sect(
         'Theme',
         frow(
-          'Colour scheme',
+          'Color scheme',
           'Same as the system follows macOS as it changes.',
           segmented({
-            label: 'Colour scheme',
+            label: 'Color scheme',
             value: settings.appearance.theme,
             options: [
               ['system', 'System'],

@@ -5,7 +5,7 @@
  * these, so all three tiers always respond to the same state.
  *
  * Besides the camera there is one clock, `time`, for the shard's own motion
- * (strands swaying, dust floating, coloured lights circling). It advances
+ * (strands swaying, dust floating, colored lights circling). It advances
  * only while the view is animated, and every effect that reads it scales it
  * by `drift`, so a recipe with `atmosphere.drift` 0 still changes only with
  * the camera.
@@ -35,7 +35,7 @@ export class ShardUniforms {
   readonly travel = uniform(0);
   /** `camera.sensitivity`. */
   readonly sensitivity = uniform(1);
-  /** The core, in world units and colour. */
+  /** The core, in world units and color. */
   readonly coreRadius = uniform(0.32);
   readonly coreColor: TSLNode = uniform(new Color('#ffd2a1'));
   readonly coreIntensity = uniform(6);
@@ -50,7 +50,7 @@ export class ShardUniforms {
   /** `atmosphere.drift`: how much the shard moves on its own. */
   readonly drift = uniform(0.5);
   /**
-   * The core's extra lights: colour × relative intensity, and the direction
+   * The core's extra lights: color × relative intensity, and the direction
    * from the centre each sits in now. Unused slots are black.
    */
   readonly lightColors: TSLNode = uniformArray(Array.from({ length: MAX_CORE_LIGHTS }, () => new Vector3()), 'vec3');
