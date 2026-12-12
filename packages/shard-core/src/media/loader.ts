@@ -221,7 +221,9 @@ async function loadVideo(src: string, progress: LoadProgress | undefined, update
   const aspect = video.videoWidth / Math.max(1, video.videoHeight);
   const { cols, rows } = VIDEO_FRAMES;
   const frames = cols * rows;
-  const cellW = Math.floor(2048 / cols);
+  // Cells up to 512 pixels wide (a 3072-pixel atlas), so stills between
+  // passages are not much softer than the playing video.
+  const cellW = Math.max(16, Math.min(512, video.videoWidth || 512));
   const cellH = Math.max(1, Math.round(cellW / aspect));
   const canvas = document.createElement('canvas');
   canvas.width = cellW * cols;

@@ -203,6 +203,13 @@ export interface Backend {
    */
   localUrl?(id: string, path: string): string | undefined;
 
+  /**
+   * Save an export (a picture or a video) where the person chooses, with the
+   * system's save dialog; in a browser, a download. Null when cancelled,
+   * else where it went.
+   */
+  saveExport(name: string, bytes: Uint8Array): Promise<string | null>;
+
   /** Pick files or a folder with the system dialog. */
   pickFiles(): Promise<string[] | null>;
   pickFolder(): Promise<string | null>;

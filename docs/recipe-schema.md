@@ -145,6 +145,7 @@ material once; changing one does not.
 | `distance` | `{initial, min, max}` | `{4.6, 1.6, 12}` | world units from the core |
 | `initial` | `{azimuth, elevation}` radians | `{0.5, 0.18}` | starting view |
 | `inertia` | 0–1 | `0.55` | how long a drag keeps turning after release |
+| `autoRotate` | 0–1 | `0.3` | how fast the shard turns on its own once no one has touched it for a few seconds; 0 never, 1 about a turn a minute |
 | `memory` | 0–1 | `1` | accumulate mode: how much accumulated change is kept as the camera travels (1 keeps all) |
 
 ### Camera response

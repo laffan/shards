@@ -7,6 +7,7 @@
 import {
   type AssetRef,
   type IndexEntry,
+  type MapPoint,
   type Recipe,
   type ShardIndex,
   INDEX_SCHEMA,
@@ -193,6 +194,13 @@ export class Session {
     const [entry] = shards.splice(from, 1);
     shards.splice(Math.max(0, Math.min(to, shards.length)), 0, entry);
     this.index = { ...this.index, shards };
+    await this.writeIndex();
+    this.changed();
+  }
+
+  /** Put shards at these places on the network map. */
+  async placeShards(places: Record<string, MapPoint>): Promise<void> {
+    this.index = { ...this.index, shards: this.index.shards.map((s) => (places[s.id] ? { ...s, at: places[s.id] } : s)) };
     await this.writeIndex();
     this.changed();
   }

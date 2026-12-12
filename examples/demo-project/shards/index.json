@@ -1,5 +1,30 @@
 {
   "schema": "shards.index/1",
   "default": "first-light",
-  "shards": [{ "id": "first-light", "title": "First light" }]
+  "shards": [
+    {
+      "id": "first-light",
+      "title": "First light",
+      "at": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "earthrise",
+      "title": "Earthrise",
+      "at": {
+        "x": 1.35,
+        "y": -0.55
+      }
+    },
+    {
+      "id": "broadcast",
+      "title": "Broadcast",
+      "at": {
+        "x": 0.95,
+        "y": 0.85
+      }
+    }
+  ]
 }

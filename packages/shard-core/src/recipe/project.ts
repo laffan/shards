@@ -7,11 +7,17 @@ import { Id } from './schema';
 
 export const INDEX_SCHEMA = 'shards.index/1';
 
+/** A place on the network map, in map units (neighbouring shards sit about one apart). */
+export const MapPoint = z.object({ x: z.number(), y: z.number() });
+export type MapPoint = z.infer<typeof MapPoint>;
+
 export const IndexEntry = z.object({
   id: Id,
   title: z.string().default(''),
   /** Recipe path relative to `shards/index.json`; defaults to `<id>/recipe.json`. */
   path: z.string().optional(),
+  /** Where the shard sits on the network map; placed automatically when left out. */
+  at: MapPoint.optional(),
 });
 export type IndexEntry = z.infer<typeof IndexEntry>;
 

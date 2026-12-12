@@ -14,9 +14,15 @@
       <p id="description"></p>
     </div>
     <nav id="controls" hidden>
+      <button id="map" type="button" title="The network of shards (N)" aria-pressed="false" hidden>map</button>
       <button id="mode" type="button" title="How the shard responds to the camera (M)">pose</button>
       <button id="sound" type="button" title="Sound (S)">sound off</button>
     </nav>
+    <button id="minimap" type="button" title="The network of shards (N)" aria-label="Open the network of shards" hidden></button>
+    <div id="network" role="dialog" aria-label="The network of shards" hidden>
+      <p class="network-hint">Choose a shard to travel to it.</p>
+      <button id="network-close" type="button" title="Close (Esc)">close</button>
+    </div>
     <p id="status" role="status"></p>
     <script type="module" src="./src/main.ts"></script>
   </body>

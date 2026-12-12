@@ -151,6 +151,7 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
     ),
     textInput({ label: 'Label', value: item.label ?? '', onChange: (v) => ctx.commit(setIn(r, `${p}.label`, v || undefined)) }),
     styleField,
+    num(ctx, r, `${p}.placement.scale`, 'Size', 0.2, 5, { step: 0.01, help: 'How large it is in the shard. [ and ] change it too.' }),
     num(ctx, r, `${p}.distortion`, 'Distortion', 0, 1, { help: spec?.distortion }),
     num(ctx, r, `${p}.cameraResponse`, 'Camera response', 0, 1, { help: 'How much this item changes as the camera turns' }),
     group('item.params', `${spec?.label ?? 'Style'} settings`, paramFields.length ? paramFields : [h('p', { class: 'muted' }, 'This style has no settings of its own.')], true),
@@ -160,7 +161,6 @@ function itemPanel(ctx: InspectorContext, item: Item): HTMLElement {
       num(ctx, r, `${p}.placement.radius`, 'Distance', 0.5, 8, { help: 'In core radii' }),
       num(ctx, r, `${p}.placement.spin`, 'Spin', -PI, PI, { format: deg }),
       num(ctx, r, `${p}.placement.tilt`, 'Tilt', -PI, PI, { format: deg }),
-      num(ctx, r, `${p}.placement.scale`, 'Scale', 0.1, 4),
       choice(ctx, r, `${p}.placement.facing`, 'Faces', ['outward', 'core', 'tangent']),
     ]),
     group('item.effects', 'Effects', [
@@ -352,6 +352,7 @@ function shardPanel(ctx: InspectorContext): HTMLElement {
       num(ctx, r, 'camera.distance.min', 'Nearest', 0.5, r.camera.distance.initial),
       num(ctx, r, 'camera.distance.max', 'Farthest', r.camera.distance.initial, 40),
       num(ctx, r, 'camera.inertia', 'Inertia', 0, 1),
+      num(ctx, r, 'camera.autoRotate', 'Turns on its own', 0, 1, { help: 'How fast it turns once left alone for a few seconds. 0 never; 1 is about a turn a minute.' }),
       r.camera.mode === 'accumulate' ? num(ctx, r, 'camera.memory', 'Memory', 0, 1, { help: 'Fraction of change kept per radian travelled' }) : null,
     ]),
     group('shard.post', 'Lens and film', [

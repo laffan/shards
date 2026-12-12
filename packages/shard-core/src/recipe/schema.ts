@@ -245,6 +245,11 @@ export const CameraSettings = z.object({
     .default({ azimuth: 0.5, elevation: 0.18 }),
   /** How long a drag keeps turning after release (0 stops dead). */
   inertia: Unit.default(0.55),
+  /**
+   * How fast the shard turns on its own once no one has touched it for a few
+   * seconds (0 never). At 1 it goes round in about a minute.
+   */
+  autoRotate: Unit.default(0.3),
   /** Accumulate mode: fraction of accumulated change kept per radian travelled (1 keeps all). */
   memory: Unit.default(1),
 });

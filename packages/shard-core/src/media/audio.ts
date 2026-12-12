@@ -54,7 +54,11 @@ const FADE_OUT = 0.9;
 
 export class AudioEngine {
   private context: AudioContext | null = null;
+  /** Every voice meets here, at full level, before the mute. */
   private master: GainNode | null = null;
+  /** The mute, between the mix and the speakers: a recording taps the mix. */
+  private speaker: GainNode | null = null;
+  private taps = new Set<MediaStreamAudioDestinationNode>();
   private voices = new Map<string, LiveVoice>();
   private elements = new Map<string, ElementVoice>();
   private pending: Voice[] = [];
@@ -79,8 +83,9 @@ export class AudioEngine {
     if (!this.context) {
       this.context = new AudioContext();
       this.master = this.context.createGain();
-      this.master.gain.value = this.muted ? 0 : 1;
-      this.master.connect(this.context.destination);
+      this.speaker = this.context.createGain();
+      this.speaker.gain.value = this.muted ? 0 : 1;
+      this.master.connect(this.speaker).connect(this.context.destination);
       this.setVoices(this.pending);
       for (const [id, v] of this.elements) this.connectElement(id, v);
     }
@@ -89,7 +94,29 @@ export class AudioEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.master && this.context) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.context.currentTime, 0.05);
+    if (this.speaker && this.context) this.speaker.gain.setTargetAtTime(muted ? 0 : 1, this.context.currentTime, 0.05);
+  }
+
+  /**
+   * The shard's sound as a stream, for a recording: the mix before the mute,
+   * so a muted editor still records it. Call `enable()` first (from a
+   * gesture); null without audio. Stop it with `untap`.
+   */
+  tap(): MediaStreamTrack | null {
+    if (!this.context || !this.master || typeof this.context.createMediaStreamDestination !== 'function') return null;
+    const node = this.context.createMediaStreamDestination();
+    this.master.connect(node);
+    this.taps.add(node);
+    return node.stream.getAudioTracks()[0] ?? null;
+  }
+
+  untap(track: MediaStreamTrack): void {
+    for (const node of this.taps) {
+      if (!node.stream.getAudioTracks().some((t) => t === track)) continue;
+      this.master?.disconnect(node);
+      this.taps.delete(node);
+    }
+    track.stop();
   }
 
   /** Replace the set of voices (items with sound). */
@@ -273,6 +300,7 @@ export class AudioEngine {
     this.voices.clear();
     for (const e of this.elements.values()) e.gain?.disconnect();
     this.elements.clear();
+    this.taps.clear();
     void this.context?.close();
     this.context = null;
   }

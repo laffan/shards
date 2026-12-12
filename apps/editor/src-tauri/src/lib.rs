@@ -499,6 +499,33 @@ async fn preview_hide(app: AppHandle) -> Res<()> {
     Ok(())
 }
 
+/// Save an export (a picture or a recording) wherever the person chooses in
+/// the system's save dialog: the webview never names a path itself. The body
+/// is the file and `x-name` the suggested name. None when the dialog is
+/// cancelled, else where it was saved.
+#[tauri::command]
+async fn save_export(app: AppHandle, request: Request<'_>) -> Res<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let bytes = raw_body(&request)?;
+    let name = header(&request, "x-name").unwrap_or_else(|| "shard".into());
+    blocking(move || {
+        let ext = Path::new(&name).extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
+        let mut dialog = app.dialog().file().set_title("Export").set_file_name(&name);
+        if !ext.is_empty() {
+            dialog = dialog.add_filter(ext.to_uppercase(), &[ext.as_str()]);
+        }
+        let Some(picked) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        let saved = std::fs::write(&path, &bytes).map_err(|e| format!("Could not save {}: {e}", path.display()));
+        reported("export", saved)?;
+        events::info("export", format!("Saved {}", path.display()));
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+}
+
 /// Open a web page (the preview, a published site, a repository) in the
 /// system browser. Only http and https.
 #[tauri::command]
@@ -556,6 +583,7 @@ pub fn run() {
             file_list,
             library_import,
             library_import_bytes,
+            save_export,
             library_remove,
             git_status,
             git_log,

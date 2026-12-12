@@ -359,6 +359,16 @@ export function mockBackend(): Backend {
 
     pickFiles: async () => null,
     pickFolder: async () => null,
+    saveExport: async (name, bytes) => {
+      const type = name.endsWith('.png') ? 'image/png' : name.endsWith('.jpg') ? 'image/jpeg' : name.endsWith('.webm') ? 'video/webm' : 'video/mp4';
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return name;
+    },
     confirm: async (message) => window.confirm(message),
     onLog: (fn) => {
       logs.add(fn);

@@ -1,8 +1,10 @@
 # Demo project
 
-A one-shard project used to develop and test the site and the runtime. It has
-the layout every project repository has (see `docs/recipe-schema.md`): the
-site's build output goes next to these folders when a project is published.
+A three-shard project used to develop and test the site and the runtime:
+*First light*, and two smaller shards made from the same library, *Earthrise*
+and *Broadcast*, placed near it on the network map. It has the layout every
+project repository has (see `docs/recipe-schema.md`): the site's build output
+goes next to these folders when a project is published.
 
 ## Sources
 

@@ -121,6 +121,32 @@ describe('intermittent playback', () => {
     expect(run(3)).toEqual(run(3));
     expect(run(3)).not.toEqual(run(4));
   });
+  it('says ahead of time where the next passage starts, so a video can be sent there', () => {
+    const p = new Passages(11, span, 0);
+    for (let n = 0, t = 0; n < 6 && t < 300; t += 0.1) {
+      const ahead = p.upcoming;
+      const step = p.update(t);
+      if (step === 'start') {
+        expect(ahead).not.toBeNull();
+        expect(p.current!.offset).toBeCloseTo(ahead!, 9);
+        expect(p.upcoming).toBeNull();
+        n++;
+      }
+    }
+  });
+
+  it('can be ended early, when the video got to the end of the passage first', () => {
+    const p = new Passages(5, span, 0);
+    let t = 0;
+    while (p.update(t) !== 'start') t += 0.1;
+    p.finish(t + 1);
+    expect(p.current).toBeNull();
+    expect(p.upcoming).not.toBeNull();
+    // The next one still waits a rest first.
+    let next = t + 1;
+    while (p.update(next) !== 'start') next += 0.1;
+    expect(next - (t + 1)).toBeGreaterThanOrEqual(span.interval * 0.55 - 0.2);
+  });
 });
 
 describe('text pages', () => {

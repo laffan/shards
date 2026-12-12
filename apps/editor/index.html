@@ -39,8 +39,10 @@
           <div id="viewport" data-drop-shard="current" aria-label="Shard. Drag to turn it; click an item to select it and fly to it, click it again to fly back.">
             <div id="viewport-canvas"></div>
             <div id="empty"></div>
+            <div id="viewport-left" role="toolbar" aria-label="Export and network"></div>
             <div id="viewport-tools" role="toolbar" aria-label="View">
               <button id="focus-back" type="button" data-icon="zoomOut" title="Back to the whole shard (Esc)" hidden><span>Whole shard</span></button>
+              <button id="rotate-btn" type="button" class="icon" data-icon="orbit" title="Turns on its own when left alone" aria-label="Turn on its own" aria-pressed="true"></button>
               <button id="sound-btn" type="button" class="icon" data-icon="soundOff" title="Sound off" aria-label="Sound" aria-pressed="false"></button>
               <div id="render-mode" class="segmented" role="radiogroup" aria-label="Viewport shading">
                 <button type="button" role="radio" data-mode="full" data-icon="lit" title="Rendered: lit, moving, with the lens effects" aria-checked="true" class="on"><span>Rendered</span></button>

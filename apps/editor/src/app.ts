@@ -11,7 +11,7 @@
  *
  * Every border is draggable. The projects list is an overlay on the left.
  */
-import { type BusyState, type Recipe, type RenderMode, ShardView, removeItem } from '@shards/core';
+import { type BusyState, type Recipe, type RenderMode, ShardView, removeItem, updateItem } from '@shards/core';
 import { applyOperations, assistRequest, parseAssistReply } from '@shards/intake';
 import type { Backend, LogEvent, Project, RepoStatus, Settings } from './backend/types';
 import { Session } from './session';
@@ -25,11 +25,14 @@ import { openSettings } from './ui/settings';
 import { icon } from './ui/icons';
 import { renderLayers } from './ui/layers';
 import { openViewer } from './ui/viewer';
+import { ExportPanel } from './ui/export';
+import { NetworkOverlay } from './ui/network';
 import { renderLibrary, renderShards } from './ui/sidebar';
 
 const LAST_PROJECT = 'shards.lastProject';
 const RENDER_MODE = 'shards.renderMode';
 const SOUND = 'shards.sound';
+const AUTO_ROTATE = 'shards.autoRotate';
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const lastShardKey = (projectId: string) => `shards.lastShard.${projectId}`;
 
@@ -41,6 +44,8 @@ export class App {
   private selected: string | null = null;
   private view: ShardView | null = null;
   private viewReady: Promise<ShardView> | null = null;
+  private exporter!: ExportPanel;
+  private network!: NetworkOverlay;
   private console!: Console;
   private status: RepoStatus | null = null;
   private statusTimer = 0;
@@ -55,6 +60,8 @@ export class App {
   private focused: string | null = null;
   private renderMode: RenderMode = localStorage.getItem(RENDER_MODE) === 'flat' ? 'flat' : 'full';
   private soundOn = localStorage.getItem(SOUND) === 'on';
+  /** Whether the viewport turns on its own when left alone (the recipe sets how fast). */
+  private autoRotateOn = localStorage.getItem(AUTO_ROTATE) !== 'off';
   /** Work the app itself is doing (the view reports its own). */
   private appBusy: BusyState | null = null;
   private viewBusy: BusyState | null = null;
@@ -70,6 +77,25 @@ export class App {
     this.layout();
     this.bindTopbar();
     this.bindViewportTools();
+    this.exporter = new ExportPanel({
+      root: $('#viewport'),
+      toolbar: $('#viewport-left'),
+      view: () => this.view,
+      backend: this.backend,
+      title: () => this.recipe()?.title,
+      renderMode: () => this.renderMode,
+      flash: (text) => this.flash(text),
+      opening: () => this.network.toggle(false),
+    });
+    this.network = new NetworkOverlay({
+      root: $('#viewport'),
+      toolbar: $('#viewport-left'),
+      index: () => this.session?.index ?? null,
+      current: () => this.shardId,
+      open: (id) => void this.openShard(id),
+      move: (places) => void this.session?.placeShards(places).catch((e: unknown) => this.log('error', `The shards could not be moved: ${message(e)}`)),
+      opening: () => this.exporter.toggle(false),
+    });
     this.bindKeys();
     this.backend.onDropPaths((paths, at) => void this.dropPaths(paths, at));
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applyAppearance());
@@ -205,6 +231,8 @@ export class App {
   }
 
   private closeProject(): void {
+    this.exporter.stop();
+    this.network.toggle(false);
     this.detachSession?.();
     this.tempHidden.clear();
     this.session = null;
@@ -242,6 +270,7 @@ export class App {
   }
 
   private onSessionChange(): void {
+    this.network.refresh();
     this.renderSidebar();
     this.renderInspector();
     this.renderLayers();
@@ -257,6 +286,8 @@ export class App {
 
   async openShard(id: string): Promise<void> {
     if (!this.session) return;
+    // A recording is of one shard: switching ends it, thrown away.
+    if (id !== this.shardId) this.exporter.cancelRecording();
     this.shardId = id;
     this.selected = null;
     localStorage.setItem(lastShardKey(this.session.project.id), id);
@@ -292,6 +323,7 @@ export class App {
       });
       view.on('itemError', ({ id, error }) => this.log('warn', `Item ${id} could not be shown: ${message(error)}`));
       view.audio.setMuted(!this.soundOn);
+      view.setAutoRotate(this.autoRotateOn);
       if (this.renderMode !== 'full') await view.setRenderMode(this.renderMode);
       document.documentElement.dataset.renderer = view.backend;
       // For tests and poking at from the developer tools.
@@ -396,6 +428,19 @@ export class App {
       if (!view) return;
       await view.audio.enable();
       view.audio.setMuted(!this.soundOn);
+    };
+    const rotate = $('#rotate-btn');
+    const showRotate = () => {
+      rotate.classList.toggle('on', this.autoRotateOn);
+      rotate.title = this.autoRotateOn ? 'Turns on its own when left alone: on' : 'Turns on its own when left alone: off';
+      rotate.setAttribute('aria-pressed', String(this.autoRotateOn));
+    };
+    showRotate();
+    rotate.onclick = () => {
+      this.autoRotateOn = !this.autoRotateOn;
+      localStorage.setItem(AUTO_ROTATE, this.autoRotateOn ? 'on' : 'off');
+      showRotate();
+      this.view?.setAutoRotate(this.autoRotateOn);
     };
     $('#focus-back').onclick = () => this.view?.unfocus();
     // Any press in the viewport may start audio (browsers need a gesture).
@@ -790,8 +835,21 @@ export class App {
       } else if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && this.selected) {
         e.preventDefault();
         this.removeSelected();
+      } else if (!typing && !mod && (e.key === '[' || e.key === ']') && this.selected) {
+        e.preventDefault();
+        this.resizeSelected(e.key === ']' ? 1.12 : 1 / 1.12);
       }
     });
+  }
+
+  /** Make the selected item larger or smaller ([ and ]). */
+  private resizeSelected(factor: number): void {
+    const r = this.recipe();
+    const item = r?.items.find((i) => i.id === this.selected);
+    if (!r || !item) return;
+    const scale = Math.min(20, Math.max(0.1, Math.round(item.placement.scale * factor * 1000) / 1000));
+    this.commit(updateItem(r, item.id, (i) => ({ ...i, placement: { ...i.placement, scale } })));
+    this.renderInspector();
   }
 
   private removeSelected(): void {

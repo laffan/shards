@@ -62,6 +62,8 @@ export function tauriBackend(): Backend {
     previewHide: () => invoke('preview_hide'),
     openExternal: (url) => invoke('open_external', { url }),
 
+    saveExport: (name, bytes) => invoke('save_export', bytes, { headers: { 'x-name': enc(name) } }),
+
     pickFiles: async () => {
       const picked = await open({
         multiple: true,

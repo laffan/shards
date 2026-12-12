@@ -33,6 +33,8 @@ export class OrbitControls {
   private lastMove = 0;
   /** A drag turned the view since the last update. */
   private turned = false;
+  /** When someone last touched the view (pointer, wheel or key). */
+  private lastInput = performance.now();
   private readonly cleanup: (() => void)[] = [];
 
   constructor(private readonly element: HTMLElement) {
@@ -90,6 +92,11 @@ export class OrbitControls {
     return changed;
   }
 
+  /** Seconds since someone last touched the view. */
+  get idleFor(): number {
+    return this.pointers.size > 0 ? 0 : (performance.now() - this.lastInput) / 1000;
+  }
+
   /** Whether a pointer is down on the view now. */
   get dragging(): boolean {
     return this.pointers.size > 0;
@@ -106,6 +113,7 @@ export class OrbitControls {
 
   private down(e: PointerEvent): void {
     if (!this.enabled) return;
+    this.lastInput = performance.now();
     this.element.setPointerCapture?.(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     this.velocity.az = this.velocity.el = 0;
@@ -117,6 +125,7 @@ export class OrbitControls {
   private move(e: PointerEvent): void {
     const p = this.pointers.get(e.pointerId);
     if (!p || !this.enabled) return;
+    this.lastInput = performance.now();
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     p.x = e.clientX;
@@ -154,12 +163,14 @@ export class OrbitControls {
   private wheel(e: WheelEvent): void {
     if (!this.enabled) return;
     e.preventDefault();
+    this.lastInput = performance.now();
     const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
     this.zoomBy(Math.exp(e.deltaY * lines * 0.0012));
   }
 
   private key(e: KeyboardEvent): void {
     if (!this.enabled) return;
+    this.lastInput = performance.now();
     const step = 0.09;
     if (e.key === 'ArrowLeft') this.velocity.az = -step * 12;
     else if (e.key === 'ArrowRight') this.velocity.az = step * 12;

@@ -88,6 +88,28 @@ export interface BusyState {
   total: number;
 }
 
+/** A part of the view, as fractions of its width and height from its top left. */
+export interface ViewRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** How to draw while exporting: see `ShardView.capture`. */
+export interface CaptureFormat {
+  /** The frame, in pixels. */
+  width: number;
+  height: number;
+  /**
+   * The part of the view that fills the frame (the whole view when left
+   * out). Give it the frame's shape, or the picture is stretched.
+   */
+  region?: ViewRegion;
+  /** Draw at least this many frames a second, for a recording. */
+  fps?: number;
+}
+
 export interface ShardViewEvents {
   /** An item failed to load or build; the rest of the shard still renders. */
   itemError: { id: string; error: unknown };
@@ -117,6 +139,12 @@ interface VideoPlayer {
   texture: VideoTexture;
   /** Wanted state; the element follows it. */
   playing: boolean;
+  /** Started, but no frame from the new place yet: the picture waits before fading in. */
+  waiting: boolean;
+  /** Where the paused element was last sent ahead to, for the next passage. */
+  cued: number | null;
+  /** When to try again after the browser paused it on its own. */
+  retryAt: number;
 }
 
 interface Entry {
@@ -162,6 +190,10 @@ const UP = new Vector3(0, 1, 0);
 const FLIGHT_SECONDS = 1.1;
 /** Most frames a second for the shard's own motion; fewer where the GPU cannot keep up. */
 const AMBIENT_FPS = 30;
+/** Radians a second at `camera.autoRotate` 1: about one turn a minute. */
+const AUTO_ROTATE_MAX = 0.1;
+/** Frames a second while a video plays on screen: its own rate, near enough. */
+const VIDEO_FPS = 30;
 const MIN_AMBIENT_FPS = 4;
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -197,6 +229,7 @@ export class ShardView {
   private frameHandle = 0;
   /** The viewpoint of the last frame drawn. */
   private drawnPose: CameraPose | null = null;
+  private autoRotate = true;
   private resizeObserver: ResizeObserver;
   private listeners: { [K in keyof ShardViewEvents]?: Set<Listener<K>> } = {};
   private generation = 0;
@@ -222,6 +255,8 @@ export class ShardView {
   private home: CameraPose | null = null;
   private lastHit: Vector3 | null = null;
   private effective: CameraPose = { azimuth: 0, elevation: 0, distance: 5 };
+  private captureFormat: CaptureFormat | null = null;
+  private screenPixelRatio = 1;
 
   static async create(options: ShardViewOptions): Promise<ShardView> {
     const forceWebGL = options.backend === 'webgl' || (options.backend !== 'webgpu' && !('gpu' in navigator));
@@ -558,7 +593,7 @@ export class ShardView {
     return JSON.stringify([
       entry.src?.key,
       module.rebuildOnDistortion ? item.distortion : null,
-      item.placement.scale,
+      module.spec.anchor === 'core' ? item.placement.scale : null,
       module.spec.anchor === 'core' ? item.placement.radius : null,
       recipe.core.radius,
       bleeds,
@@ -572,11 +607,11 @@ export class ShardView {
     const resources: { dispose(): void }[] = [];
     const media = entry.media!;
     const plays = media.kind === 'video' && playbackOf(item) !== 'scrub';
-    if (plays && !entry.player) entry.player = makePlayer(media);
+    if (plays && !entry.player) entry.player = makePlayer(media, this.videoHost());
     if (!plays && entry.player) this.disposePlayer(entry);
     const ctx: StyleContext = {
       recipe,
-      item,
+      item: styleItem(item, entry.module),
       params: resolveParams(item.style, item.params),
       seed,
       rng: createRng(seed),
@@ -601,7 +636,7 @@ export class ShardView {
     const ctx: StyleContext = {
       ...src.ctx,
       recipe,
-      item: entry.item,
+      item: styleItem(entry.item, entry.module),
       params: resolveParams(entry.item.style, entry.item.params),
       rng: createRng(src.ctx.seed),
       R: recipe.core.radius,
@@ -699,6 +734,9 @@ export class ShardView {
     }
     root.rotateZ(placement.spin);
     root.rotateX(placement.tilt);
+    // Items out in the shard are scaled whole, so a size change needs no rebuild;
+    // rings and knots round the core scale their own widths (see styleItem).
+    root.scale.setScalar(entry.module.spec.anchor === 'core' ? 1 : placement.scale);
     root.updateMatrixWorld(true);
   }
 
@@ -778,6 +816,8 @@ export class ShardView {
   }
 
   private tap(x: number, y: number): void {
+    // The canvas is letterboxed and cropped while exporting: a click would land elsewhere.
+    if (this.captureFormat) return;
     const id = this.pick(x, y);
     this.emit('pick', { id });
     if (!this.focusOnClick) return;
@@ -1019,6 +1059,28 @@ export class ShardView {
     return this.renderMode === 'full' && this.motion;
   }
 
+  /**
+   * Whether the shard may turn on its own when left alone (the recipe's
+   * `camera.autoRotate` sets how fast). On by default; the editor can turn it
+   * off while someone works.
+   */
+  setAutoRotate(on: boolean): void {
+    this.autoRotate = on;
+  }
+
+  /** Turn the camera a little, once the view has been left alone for a while. */
+  private drift(dt: number): boolean {
+    const speed = this.recipe?.camera.autoRotate ?? 0;
+    if (!this.autoRotate || speed <= 0 || !this.moving || this.focusedId || this.controls.active) return false;
+    // Starts four seconds after the last touch, easing in over three more.
+    const idle = this.controls.idleFor;
+    const t = Math.min(1, Math.max(0, (idle - 4) / 3));
+    if (t <= 0) return false;
+    const ease = t * t * (3 - 2 * t);
+    this.controls.pose.azimuth += speed * AUTO_ROTATE_MAX * ease * dt;
+    return true;
+  }
+
   // ── playback ────────────────────────────────────────────────────────────
 
   private disposePlayer(entry: Entry): void {
@@ -1028,6 +1090,7 @@ export class ShardView {
     p.element.pause();
     p.element.removeAttribute('src');
     p.element.load();
+    p.element.remove();
     p.texture.dispose();
     entry.player = null;
   }
@@ -1035,7 +1098,7 @@ export class ShardView {
   private pausePlayback(): void {
     for (const e of this.entries.values()) {
       e.player?.element.pause();
-      if (e.player) e.player.playing = false;
+      if (e.player) e.player.playing = e.player.waiting = false;
       e.passages?.rest(this.clock);
       e.liveTarget = 0;
       e.iu.live.value = 0;
@@ -1061,18 +1124,32 @@ export class ShardView {
         if (step === 'start') {
           const p = e.passages.current!;
           if (m.kind === 'video' && e.player) this.playVideo(e, p.offset);
+          else if (m.kind === 'video') e.liveTarget = 0;
           else if (m.kind === 'audio') {
             this.audio.phrase(e.id, p.offset, p.length);
             e.liveTarget = 1;
           }
         } else if (step === 'end') {
           e.liveTarget = 0;
+        } else if (m.kind === 'video' && e.player?.playing && !e.player.waiting && e.passages.current) {
+          // The video keeps real time; the shard's clock slows when frames are
+          // slow. End the passage where the video has got to its end.
+          const c = e.passages.current;
+          const el = e.player.element;
+          if (el.ended || el.currentTime >= c.offset + c.length - 0.05) {
+            e.passages.finish(this.clock);
+            e.liveTarget = 0;
+          }
         }
         if (m.kind === 'audio' && e.passages.current) e.loopTime.value = e.passages.position(this.clock) / duration;
       } else if (mode === 'loop' && visible) {
         if (m.kind === 'video' && e.player) {
+          // The whole clip loops by itself; a part of it is sent back by hand.
+          const whole = from <= 0.05 && to >= duration - 0.05;
+          e.player.element.loop = whole;
           if (!e.player.playing) this.playVideo(e, from);
-          if (e.player.element.currentTime >= to - 0.05) e.player.element.currentTime = from;
+          if (!whole && e.player.element.currentTime >= to - 0.05) e.player.element.currentTime = from;
+          if (!e.player.waiting) e.liveTarget = 1;
         } else if (m.kind === 'audio') {
           e.loopTime.value = ((e.loopTime.value as number) + dt / duration) % 1;
           e.liveTarget = 1;
@@ -1080,13 +1157,14 @@ export class ShardView {
       } else {
         e.liveTarget = 0;
       }
+      if (e.player) this.tendPlayer(e, mode);
       // Ease toward the wanted state; pause a video once it has faded out.
       const live = e.iu.live.value as number;
       const next = live + (e.liveTarget - live) * (1 - Math.exp(-dt * 3.5));
       e.iu.live.value = Math.abs(next - e.liveTarget) < 0.002 ? e.liveTarget : next;
       if (e.player?.playing) {
         const el = e.player.element;
-        if (e.liveTarget === 0 && (e.iu.live.value as number) === 0) {
+        if (e.liveTarget === 0 && (e.iu.live.value as number) === 0 && !e.player.waiting) {
           el.pause();
           e.player.playing = false;
         } else {
@@ -1101,25 +1179,97 @@ export class ShardView {
     return active;
   }
 
+  /**
+   * Keep a video element in step with what the item wants:
+   * - once a started passage has a frame from its new place, fade it in (not
+   *   before, or the fade would show the last passage's frame);
+   * - if the browser paused it on its own (WebKit pauses muted videos it
+   *   thinks no one sees), start it again, or give up and fade out;
+   * - while it rests, seek ahead to where the next passage starts, so that
+   *   passage does not begin with a slow seek.
+   */
+  private tendPlayer(e: Entry, mode: string): void {
+    const p = e.player!;
+    const el = p.element;
+    if (p.playing) {
+      if (el.error) {
+        p.playing = p.waiting = false;
+        e.liveTarget = 0;
+        return;
+      }
+      if (p.waiting && !el.paused && !el.seeking && el.readyState >= HAVE_CURRENT_DATA) {
+        p.waiting = false;
+        p.texture.needsUpdate = true;
+        if (mode !== 'intermittent' || e.passages?.current) e.liveTarget = 1;
+      }
+      if (el.paused && !el.ended && !p.waiting && e.liveTarget > 0) {
+        const now = performance.now();
+        if (now >= p.retryAt) {
+          p.retryAt = now + 2000;
+          el.play().catch(() => {
+            p.playing = false;
+            e.liveTarget = 0;
+          });
+        }
+      }
+      if (el.ended && !el.loop) e.liveTarget = 0;
+      return;
+    }
+    const next = mode === 'intermittent' ? e.passages?.upcoming : null;
+    if (next !== null && next !== undefined && !el.seeking && el.readyState >= HAVE_METADATA && p.cued !== next) {
+      p.cued = next;
+      if (Math.abs(el.currentTime - next) > 0.05) el.currentTime = next;
+    }
+  }
+
+  /** Whether a video is playing where it can be seen, so frames should keep pace with it. */
+  private videoOnScreen(): boolean {
+    for (const e of this.entries.values()) {
+      if (e.player?.playing && !e.player.waiting && e.root.visible && (e.iu.live.value as number) > 0) return true;
+    }
+    return false;
+  }
+
+  /** A place in the page for the players: see makePlayer. */
+  private videoHostElement: HTMLElement | null = null;
+  private videoHost(): HTMLElement {
+    if (!this.videoHostElement) {
+      const host = document.createElement('div');
+      host.setAttribute('aria-hidden', 'true');
+      host.dataset.shardVideos = '';
+      Object.assign(host.style, { position: 'fixed', left: '0', bottom: '0', width: '2px', height: '2px', overflow: 'hidden', opacity: '0.01', pointerEvents: 'none' });
+      document.body.append(host);
+      this.videoHostElement = host;
+    }
+    return this.videoHostElement;
+  }
+
   private playVideo(e: Entry, at: number): void {
     const p = e.player!;
     const el = p.element;
     p.playing = true;
+    p.waiting = true;
+    p.cued = null;
+    p.retryAt = performance.now() + 2000;
     // Its sound goes through the mixer once audio has started; before that it plays muted.
     this.audio.setElement(e.id, el, 0);
     el.muted = !(this.audio.audible && this.audio.routed(e.id));
-    try {
-      el.currentTime = at;
-    } catch {
-      // Not seekable yet: it plays from wherever it is.
+    // Usually it was sent there while resting (tendPlayer), and no seek is needed.
+    if (Math.abs(el.currentTime - at) > 0.25) {
+      try {
+        el.currentTime = at;
+      } catch {
+        // Not seekable yet: it plays from wherever it is.
+      }
     }
-    const started = () => {
-      if (p.playing) e.liveTarget = 1;
-    };
-    el.play().then(started, () => {
+    // It fades in once a frame has come (tendPlayer).
+    el.play().catch(() => {
       // Refused (autoplay policy): play it silently instead.
       el.muted = true;
-      el.play().then(started, () => (p.playing = false));
+      el.play().catch(() => {
+        p.playing = p.waiting = false;
+        e.liveTarget = 0;
+      });
     });
   }
 
@@ -1143,6 +1293,7 @@ export class ShardView {
 
     const moved = this.controls.update(dt);
     const flying = this.fly(dt);
+    const drifting = !moved && !flying && this.drift(dt);
     const moving = this.moving && !!this.recipe;
     let ambient = false;
     if (moving) {
@@ -1169,11 +1320,25 @@ export class ShardView {
 
     // Any change of viewpoint is drawn at once, whatever else is going on.
     const posed = !this.drawnPose || pose.azimuth !== this.drawnPose.azimuth || pose.elevation !== this.drawnPose.elevation || pose.distance !== this.drawnPose.distance;
-    const urgent = moved || posed || flying || this.dirty || this.shared.settling;
+    // Turning on its own is slow: it is paced like the rest of the shard's own motion.
+    if (drifting) ambient = true;
+    const urgent = moved || (posed && !drifting) || flying || this.dirty || (this.shared.settling && !drifting);
+    // A playing video keeps its own pace, whatever the GPU did a moment ago.
+    const video = this.videoOnScreen();
+    // A recording wants a steady frame rate, whether or not anything moves.
+    const steady = this.captureFormat?.fps ?? 0;
     if (!urgent) {
-      if (!ambient) return;
+      if (!ambient && !video && !steady) return;
       // The shard's own motion is slow: half the frame rate is plenty, and less will do.
-      if (now - this.lastDrawn < 1000 / this.ambientFps - 2) return;
+      const fps = steady || (video ? Math.max(VIDEO_FPS, this.ambientFps) : this.ambientFps);
+      if (now - this.lastDrawn < 1000 / fps - 2) return;
+    }
+    // Playing videos are copied to their textures on every frame drawn: the
+    // browser's own signal for a new frame does not come in WebKit for a
+    // video it is not showing.
+    for (const e of this.entries.values()) {
+      const p = e.player;
+      if (p?.playing && !p.waiting && !p.element.paused && e.root.visible && p.element.readyState >= HAVE_CURRENT_DATA) p.texture.needsUpdate = true;
     }
     // Shadows follow every camera-driven frame, and every third of the rest.
     const shadow = this.structure.light.shadow;
@@ -1220,7 +1385,9 @@ export class ShardView {
     const c = new Vector3(0, 0, 0).project(camera);
     (shared.coreScreen.value as Vector2).set(c.x * 0.5 + 0.5, c.y * 0.5 + 0.5);
     const R = this.recipe?.core.radius ?? 0.32;
-    shared.coreScreenRadius.value = R / (2 * coreDistance * Math.tan((camera.fov * Math.PI) / 360));
+    // A fraction of the frame's height: of the part of the view drawn, while exporting.
+    const shown = camera.view?.enabled ? camera.view.height / camera.view.fullHeight : 1;
+    shared.coreScreenRadius.value = R / (2 * coreDistance * Math.tan((camera.fov * Math.PI) / 360)) / shown;
 
     for (const e of this.entries.values()) if (e.composite && e.root.visible) e.composite.render(this.renderer);
     if (this.renderMode === 'flat') {
@@ -1234,7 +1401,57 @@ export class ShardView {
 
   /** Draw a frame now, whatever has changed: for screenshots and tests. */
   renderNow(): void {
+    this.newNodeFrame();
     this.render();
+  }
+
+  /**
+   * three's passes draw the scene once per animation frame (the scene pass
+   * updates per node frame, which the renderer advances once a frame), so a
+   * second drawing in the same frame, at another size or from another view,
+   * would reuse the first one's picture. Start a new node frame first. The
+   * renderer has no public way to do this; three is pinned (0.187).
+   */
+  private newNodeFrame(): void {
+    const nodes = (this.renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } })._nodes;
+    nodes?.nodeFrame?.update?.();
+  }
+
+  /** The canvas drawn to. */
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+
+  /**
+   * Draw at a size of its own, from part of the view, until `capture(null)`:
+   * for exporting a picture or a recording. The canvas keeps its place on
+   * the page and shows the frame letterboxed; clicks do not pick items.
+   */
+  capture(format: CaptureFormat | null): void {
+    const style = this.renderer.domElement.style;
+    if (format) {
+      if (!this.captureFormat) this.screenPixelRatio = this.renderer.getPixelRatio();
+      this.captureFormat = { ...format, width: Math.max(1, Math.round(format.width)), height: Math.max(1, Math.round(format.height)) };
+      this.renderer.setPixelRatio(1);
+      style.objectFit = 'contain';
+    } else if (this.captureFormat) {
+      this.captureFormat = null;
+      this.renderer.setPixelRatio(this.screenPixelRatio);
+      this.camera.clearViewOffset();
+      style.objectFit = '';
+    }
+    this.resize();
+  }
+
+  /**
+   * Draw a frame now and copy it into a 2D canvas, at its top left. The copy
+   * has to be made in the same task as the drawing: the browser may clear
+   * what the GPU drew once the task ends.
+   */
+  grab(into: CanvasRenderingContext2D): void {
+    this.newNodeFrame();
+    this.render();
+    into.drawImage(this.renderer.domElement, 0, 0);
   }
 
   setPose(pose: CameraPose): void {
@@ -1246,10 +1463,19 @@ export class ShardView {
     const { container } = this.options;
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
-    this.renderer.setSize(w, h, false);
+    const f = this.captureFormat;
     this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.shared.aspect.value = w / h;
+    if (f) {
+      // The whole view's frustum, of which the region is drawn into the frame.
+      const r = f.region ?? { x: 0, y: 0, width: 1, height: 1 };
+      this.renderer.setSize(f.width, f.height, false);
+      this.camera.setViewOffset(w, h, r.x * w, r.y * h, r.width * w, r.height * h);
+      this.shared.aspect.value = f.width / f.height;
+    } else {
+      this.renderer.setSize(w, h, false);
+      this.camera.updateProjectionMatrix();
+      this.shared.aspect.value = w / h;
+    }
     this.requestRender();
   }
 
@@ -1301,24 +1527,68 @@ export class ShardView {
     this.loader.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.videoHostElement?.remove();
   }
 }
 
-/** A player of its own for each playing video item: items sharing a file play independently. */
-function makePlayer(media: LoadedVideo): VideoPlayer {
+/**
+ * A texture for a playing video that the frame loop refreshes (see the tick).
+ * three's VideoTexture waits for requestVideoFrameCallback, which WebKit
+ * does not call for a video that is not on screen, and these never are.
+ */
+class PlayerTexture extends VideoTexture {
+  constructor(video: HTMLVideoElement) {
+    super(video);
+    const own = this as unknown as { _requestVideoFrameCallbackId: number };
+    if (own._requestVideoFrameCallbackId) {
+      video.cancelVideoFrameCallback(own._requestVideoFrameCallbackId);
+      own._requestVideoFrameCallbackId = 0;
+    }
+  }
+  override update(): void {}
+}
+
+const HAVE_METADATA = 1;
+const HAVE_CURRENT_DATA = 2;
+
+/**
+ * A player of its own for each playing video item: items sharing a file play
+ * independently. It sits in the page, two pixels square and all but
+ * transparent: WebKit pauses, and stops decoding, muted videos that are not
+ * in the page or not in view.
+ */
+function makePlayer(media: LoadedVideo, host: HTMLElement): VideoPlayer {
   const element = document.createElement('video');
   element.crossOrigin = 'anonymous';
+  // Muted, the attribute too (WebKit's autoplay rules read it), and inline, so
+  // it may start without a gesture; its sound joins the mixer later.
   element.muted = true;
+  element.defaultMuted = true;
+  element.setAttribute('muted', '');
   element.playsInline = true;
+  element.setAttribute('playsinline', '');
+  element.disablePictureInPicture = true;
   element.preload = 'auto';
   element.loop = false;
+  Object.assign(element.style, { width: '2px', height: '2px', display: 'block' });
   element.src = media.element.currentSrc || media.element.src;
-  const texture = new VideoTexture(element);
+  host.append(element);
+  const texture = new PlayerTexture(element);
   texture.colorSpace = SRGBColorSpace;
   texture.minFilter = LinearFilter;
   texture.magFilter = LinearFilter;
   texture.generateMipmaps = false;
-  return { element, texture, playing: false };
+  return { element, texture, playing: false, waiting: false, cued: null, retryAt: 0 };
+}
+
+/**
+ * The item as a style sees it. Items placed out in the shard are built at
+ * scale 1 and scaled by their root (see place); those round the core keep
+ * their scale, which widens their bands without moving them out.
+ */
+function styleItem(item: Item, module: StyleModule): Item {
+  if (module.spec.anchor === 'core' || item.placement.scale === 1) return item;
+  return { ...item, placement: { ...item.placement, scale: 1 } };
 }
 
 function labelOf(recipe: Recipe, item: Item | undefined): string {

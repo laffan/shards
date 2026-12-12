@@ -9,9 +9,11 @@
 export * from './recipe/index';
 export * from './random';
 export * from './camera/response';
-export { ShardView, sphere, type Backend, type BusyState, type RenderMode, type ShardViewEvents, type ShardViewOptions } from './render/view';
+export { ShardView, sphere, type Backend, type BusyState, type CaptureFormat, type RenderMode, type ShardViewEvents, type ShardViewOptions, type ViewRegion } from './render/view';
 export { ShardUniforms } from './render/uniforms';
 export { ModelPreview } from './render/preview';
 export { MediaLoader, type LoadedMedia, type MediaLoaderOptions } from './media/loader';
 export { AudioEngine } from './media/audio';
 export { STYLES, styleModule, styleModulesFor } from './styles/index';
+export { linkShards, placeShards, shardNetwork, type NetworkLink, type NetworkNode, type ShardNetwork } from './network/layout';
+export { NetworkMap, type NetworkMapOptions } from './network/map';
