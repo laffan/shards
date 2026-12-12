@@ -57,13 +57,35 @@ Asset paths in a recipe are resolved **relative to the recipe's own URL**, so
 {
   "schema": "shards.index/1",
   "default": "first-light",
-  "shards": [{ "id": "first-light", "title": "First light" }]
+  "shards": [
+    { "id": "first-light", "title": "First light", "at": { "x": 0, "y": 0 } },
+    { "id": "earthrise", "title": "Earthrise", "at": { "x": 1.35, "y": -0.55 } }
+  ]
 }
 ```
 
 Each entry's recipe is at `path` relative to the index, by default
 `<id>/recipe.json`. The site opens `?shard=<id>` if given, else `default`,
 else the first entry.
+
+### The network
+
+`at` is where the shard sits on the network map, in map units (about one
+unit between neighbours; y grows downward). It is optional: shards without
+one are placed on a spiral round the placed ones, at least 0.8 apart, and
+keep that spot until it is saved (`placeShards` in
+`packages/shard-core/src/network/layout.ts`). The editor writes `at` when a
+shard is dragged on its network map.
+
+Links between shards are not stored; they are derived from the places
+(`linkShards`): a minimum spanning tree, so every shard is reachable, plus
+each shard's nearest neighbour and its second nearest when that is no more
+than 1.3× as far. Each link's strength (0.3–1) falls with its length and
+sets how many strands and how much dust the map draws along it. Moving a
+shard re-derives the links.
+
+With more than one shard, the site shows a minimap and a map (`N`) for
+travelling between them; the address follows as `?shard=<id>`.
 
 ## Top level
 
@@ -228,7 +250,7 @@ Spherical coordinates around the core's centre.
 | `radius` | > 0, ≤ 12 core radii | `1.6` | distance from the centre |
 | `spin` | radians | `0` | rotation about the radial axis |
 | `tilt` | −π–π | `0` | lean about the tangent axis |
-| `scale` | > 0, ≤ 20 | `1` | |
+| `scale` | > 0, ≤ 20 | `1` | size: items out in the shard are scaled whole about their place; rings and knots round the core (`anchor: core` styles) widen their bands instead, and are rebuilt when it changes |
 | `facing` | `core` \| `outward` \| `tangent` | `outward` | which way the item's front faces: `outward`, toward a viewer outside, with the core lighting it from behind; `core`, toward the core, showing the viewer its back; `tangent`, edge-on to the core |
 
 ### `effects` (per-material tier)

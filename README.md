@@ -103,10 +103,27 @@ cd apps/editor/src-tauri && SHARDS_SECRETS=memory cargo test
    - Layers: clicking a name turns the shard so the item can be seen;
      double-click it (or press F2) to rename the instance; the eye hides an
      item for this session only, without changing the recipe.
-   - Top right of the viewport: sound on or off, and Rendered or Flat. Flat
-     draws every item with its image but no lighting, shadows, bloom or
-     motion, which is much cheaper; switch back to Rendered to see the
-     finished shard.
+   - Size, in the inspector, scales an item up or down so it takes more or
+     less of the shard; `[` and `]` do the same for the selected item.
+   - Top right of the viewport: sound on or off, Rendered or Flat, and
+     turning on its own. Flat draws every item with its image but no
+     lighting, shadows, bloom or motion, which is much cheaper; switch back
+     to Rendered to see the finished shard. When turning is on, the shard
+     starts to turn slowly a few seconds after you stop moving it; each
+     shard's speed is "Turns on its own" in its camera settings.
+   - Top left of the viewport: Export and Network.
+     - Export → Picture saves a PNG or JPEG at a preset or any size up to
+       8192 px a side. A frame over the viewport shows what will be kept:
+       drag its edges to move it and its corners to resize it, or use the
+       Frame slider; "Whole view" resets it.
+     - Export → Video records a number of seconds (1–120) at 1080p (wide,
+       square or tall), 30 fps, with sound if you ask for it, through the
+       same frame. It saves MP4 (H.264) where the system can encode it,
+       else WebM. "Stop and save" ends it early.
+     - Network (`N`) shows the project's shards as a map, loosely joined by
+       strands. Drag a shard to move it (arrow keys nudge the focused one),
+       click one to open it, drag the background to pan and scroll to zoom.
+       Places are saved in `shards/index.json`.
    - Loading media, preparing shaders and other slow steps show a progress
      card over the viewport.
 5. Preview shows the project's own site, served locally. Commit records the
@@ -122,7 +139,7 @@ These have been run and checked:
 
 - The site renders the demo shard on WebGPU and on the WebGL 2 fallback.
   WebGPU was checked on a software adapter only (see the architecture doc).
-- All workspace tests pass: shard-core 37, intake 47, editor 5, Rust 28.
+- All workspace tests pass: shard-core 43, intake 47, editor 5, Rust 28.
   `cargo clippy` reports no warnings. The Rust tests include re-encoding a
   generated 1280×720, 60 fps clip with the system ffmpeg.
 - The editor UI, run in a browser against the stand-in backend, passed a
@@ -145,6 +162,17 @@ These have been run and checked:
   - removing a file that a shard uses.
   Timings from it are not meaningful: the browser drew with a software GPU,
   far slower than any real one.
+- A third pass, in the same setting, covered:
+  - picture export at a free crop and at 4K, compared pixel for pixel with
+    the same crop of the screen, in Flat and Rendered;
+  - video export to an H.264 MP4 with an Opus sound track (a few frames
+    only: the software GPU draws a 1080p frame in about 0.8 s);
+  - moving and resizing the crop frame, and the size presets;
+  - the shard turning on its own when idle, and the switch for it;
+  - changing an item's size without rebuilding it;
+  - the network map in the editor (dragging a shard, opening one) and on
+    the site (the minimap, travelling to a shard, and back with the
+    browser's Back).
 
 These are written but have not been run:
 
@@ -153,7 +181,11 @@ These are written but have not been run:
   file paths, the keychain on macOS, dialogs, and the import progress for
   re-encoding.
 - Sound. Intermittent playback of audio and of video sound was checked only
-  by its scheduling tests; nothing here could listen.
+  by its scheduling tests; nothing here could listen. The sound track of an
+  exported video was present but not checked for length or sync.
+- Export in WKWebView. Recording speed, the encoder the Mac picks, copying a
+  WebGPU canvas into the recording, and the save dialog have not been run on
+  a Mac.
 - Live calls to Anthropic, OpenAI and GitHub. The request and response
   handling is unit-tested against recorded shapes, not against the live APIs.
 

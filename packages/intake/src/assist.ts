@@ -55,7 +55,7 @@ const SECTION_PATHS: Record<string, string[]> = {
   core: ['radius', 'color', 'intensity', 'void', 'lensing', 'pull'],
   thorns: ['count', 'length.0', 'length.1', 'thickness', 'curl', 'barbs', 'roughness', 'color', 'strands', 'strandColor', 'strandTint'],
   atmosphere: ['background', 'dust', 'haze', 'reflections', 'drift'],
-  camera: ['mode', 'sensitivity', 'fov', 'inertia', 'memory', 'distance.initial', 'distance.min', 'distance.max', 'initial.azimuth', 'initial.elevation'],
+  camera: ['mode', 'sensitivity', 'fov', 'inertia', 'memory', 'autoRotate', 'distance.initial', 'distance.min', 'distance.max', 'initial.azimuth', 'initial.elevation'],
   post: [
     'grain', 'vignette', 'chromatic', 'exposure', 'toneMapping', 'bloom.strength', 'bloom.radius', 'bloom.threshold',
     'dof.enabled', 'dof.focusOffset', 'dof.range', 'dof.bokeh',
@@ -71,7 +71,7 @@ ${Object.entries(SECTION_PATHS)
   .join('\n')}
 Values are JSON: numbers, "#rrggbb" strings, true/false. Angles are radians. Sizes are in core radii. Amounts are 0–1.`;
 
-const SYSTEM = `You edit a "shard": a 3D arrangement of memories (photos, texts, sounds, videos, 3D models) around a glowing core, held together by strands woven round everything (and, if wanted, thorns). Each item has a presentation style with parameters; "distortion" (0–1) is how distorted or fragmented it is and "cameraResponse" (0–1) how much it changes as the viewer orbits. A placement is spherical around the core: azimuth and elevation in radians, radius in core radii. Video and sound items play now and then ("media.playback" "intermittent": passages of about "media.length" seconds, about "media.interval" seconds apart), follow the camera ("scrub") or play continuously ("loop").
+const SYSTEM = `You edit a "shard": a 3D arrangement of memories (photos, texts, sounds, videos, 3D models) around a glowing core, held together by strands woven round everything (and, if wanted, thorns). Each item has a presentation style with parameters; "distortion" (0–1) is how distorted or fragmented it is and "cameraResponse" (0–1) how much it changes as the viewer orbits. A placement is spherical around the core: azimuth and elevation in radians, radius in core radii; "placement.scale" is the item's size (1 normal; larger takes more of the shard). "camera.autoRotate" (0–1) is how fast the shard turns on its own when left alone. Video and sound items play now and then ("media.playback" "intermittent": passages of about "media.length" seconds, about "media.interval" seconds apart), follow the camera ("scrub") or play continuously ("loop").
 
 You are given the shard and a request. Answer with the smallest set of operations that does what was asked, and a short reply. Only use the paths in the grammar. If the request cannot be done with them, return no operations and say why. Refer to items by their id.
 
@@ -106,7 +106,7 @@ export function assistRequest(
     core: recipe.core,
     thorns: recipe.thorns,
     atmosphere: recipe.atmosphere,
-    camera: { mode: recipe.camera.mode, sensitivity: recipe.camera.sensitivity, fov: recipe.camera.fov },
+    camera: { mode: recipe.camera.mode, sensitivity: recipe.camera.sensitivity, fov: recipe.camera.fov, autoRotate: recipe.camera.autoRotate },
     post: recipe.post,
     items: recipe.items.map((i) => {
       const a = options.analyses?.get(i.asset);

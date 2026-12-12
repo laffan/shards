@@ -95,6 +95,20 @@ shard's own.
   wrong), and media loads report progress, so the editor can say what it is
   doing instead of freezing. A video's frame atlas starts as its first frame
   and fills in while it is on screen.
+- **Video playback.** Each playing video item has a player of its own (items
+  sharing a file play independently), kept in the page two pixels square and
+  nearly transparent, because WebKit pauses and stops decoding muted videos
+  that are detached or out of view. The texture is not refreshed from
+  `requestVideoFrameCallback` (three's default for `VideoTexture`): the view
+  marks it for upload once for each frame it draws, and draws at 30 fps while
+  a video is playing on screen. While resting, an intermittent video is
+  seeked ahead to its next passage, so a passage starts without a seek, and
+  it fades in only once a frame has come. A passage ends by the video's own
+  position, not by the wall clock, so stalls do not cut it short.
+- **Turning on its own.** In the rendered view, after four seconds without
+  input, the orbit starts to turn, easing in over three seconds, at `camera.autoRotate` × 0.1 rad/s
+  (about a turn a minute at 1). The editor has a switch for it in the
+  viewport tools; the site always honours the recipe.
 - `camera/response.ts` turns camera pose into the phase every effect reads:
   - `pose` (the default): the phase is a pure function of the current pose, so
     returning to a viewpoint returns to the same image;
@@ -107,6 +121,41 @@ shard's own.
 stream is seeded from the recipe seed, the item id, the reroll count and a
 purpose label. Editing therefore changes parameters, never stored geometry.
 See [Determinism](recipe-schema.md#determinism).
+
+**Capture.** `ShardView.capture({width, height, region, fps})` resizes the
+drawing buffer to the output size at pixel ratio 1 and crops the camera
+with `setViewOffset` to the chosen region of the view, so a crop is drawn at
+full resolution rather than cut from the screen. `grab(ctx)` draws one frame
+and copies it into a 2D canvas; `fps` keeps the view drawing at a steady
+rate while recording. three's scene pass renders once per node frame, and a
+node frame advances only once per animation frame, so a second draw in the
+same frame would reuse the earlier scene texture; `grab` and `renderNow`
+advance it first (`renderer._nodes.nodeFrame.update()`, a private API, which
+is one reason three is pinned). The mixer can be tapped as a
+`MediaStreamTrack` (`audio.tap()`) for a recording; muting the speakers does
+not mute the tap.
+
+The editor's export (`apps/editor/src/capture.ts`) encodes video with
+WebCodecs through [mediabunny](https://github.com/Vanilagy/mediabunny)
+(MPL-2.0): H.264 in MP4 where the system can encode it, else HEVC, VP9, AV1
+or VP8 (WebM). Each frame is copied to a 2D canvas and handed to the encoder
+with an explicit timestamp, rather than recorded with `captureStream` and
+`MediaRecorder`, which have produced blank or black video from canvases in
+WebKit ([229611](https://bugs.webkit.org/show_bug.cgi?id=229611),
+[230613](https://bugs.webkit.org/show_bug.cgi?id=230613)). The video
+therefore has exactly 30 frames per second of shard time even if the
+machine draws slower. The desktop app saves through a native dialog
+(`save_export`); the browser stand-in downloads.
+
+**Network.** `network/layout.ts` places shards on a 2D map (saved `at`
+first, the rest on a golden-angle spiral) and derives links between them: a
+minimum spanning tree, plus nearest and near-second-nearest neighbours.
+`network/map.ts` (`NetworkMap`) draws it on a canvas, with each link as a few
+loose fibres and dust drifting along them, and puts a button over each
+shard for focus and screen readers. The editor uses it editable, in an
+overlay: drag to move, arrow keys to nudge, click to open. The site uses it
+for travel: a minimap and a full map, a fade between shards, and
+`?shard=<id>` in the address with Back and Forward working.
 
 **Presentation styles.** There are fifteen styles across text, photo, video,
 audio and 3D. Each declares its parameters, whether it is anchored to the
@@ -367,6 +416,10 @@ Then set the repository's Pages source to "GitHub Actions".
   Git LFS yet, and GitHub refuses files over 100 MB.
 - The graph weights, the layout and the style suggestions are first guesses,
   to be tuned on real material.
+- **Export on the Mac is unverified.** Recording, encoding and the sound
+  track were checked in headless Chromium on a software GPU. Whether
+  WKWebView copies a WebGPU canvas into a 2D canvas reliably, which encoder
+  it offers, and how fast it records have not been tried.
 
 ## Decisions made without the "Before you start" section
 
